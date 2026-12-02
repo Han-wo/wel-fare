@@ -18,11 +18,11 @@
  * 실행: pnpm --filter @welfare-ai/api run db:seed:gov24
  */
 import axios from 'axios';
+import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
 import './http-agent';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { createHash } from 'node:crypto';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { getRequiredAnyEnv, getRequiredEnv } from '../../common/env.util';
@@ -58,7 +58,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 타입 ─────────────────────────────────────────────────
 // odcloud 응답은 한글 키. 목록/상세를 서비스ID로 조인한 병합 레코드.
@@ -221,11 +220,8 @@ async function loadExistingPolicyNames(): Promise<Set<string>> {
 
 // ── 임베딩 ───────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 function prepareServices(services: Gov24Service[]): PreparedGov24[] {

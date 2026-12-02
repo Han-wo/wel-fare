@@ -3,6 +3,14 @@ import type { ConfigService } from '@nestjs/config';
 import { VectorRetrievalService } from './vector-retrieval.service';
 import type { RerankerService } from './reranker.service';
 
+// 임베딩은 이제 모듈 함수다(common/embedding). 공급자 키 없이 돌아야 하므로
+// 모듈째로 갈아끼운다 — 예전처럼 service.embeddings를 덮는 방식은 안 먹는다.
+jest.mock('../../common/embedding', () => ({
+  embedQuery: async () => [0.1, 0.2, 0.3],
+  embeddingModelName: () => 'test:fake-embedding',
+  embeddingDimension: () => 3,
+}));
+
 /**
  * hybridSearch/rerankHits의 폴백 사다리 검증.
  * Qdrant·임베딩·리랭커를 전부 페이크로 갈아끼우고 분기만 확인한다.
@@ -44,7 +52,6 @@ function makeService(options: {
     fakeTraceFacade as never,
     makeConfig({
       RAG_HYBRID_SEARCH: options.hybrid ?? 'on',
-      OPENAI_API_KEY: 'test-key',
     }),
     fakeRagCache as never,
     reranker as unknown as RerankerService,
@@ -63,9 +70,6 @@ function makeService(options: {
     }));
 
   (service as unknown as AnyRecord).qdrantClient = { search, query };
-  (service as unknown as AnyRecord).embeddings = {
-    embedQuery: async () => [0.1, 0.2, 0.3],
-  };
 
   return { service, search, query, reranker };
 }

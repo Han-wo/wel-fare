@@ -11,9 +11,9 @@
  * 실행: pnpm --filter @welfare-ai/api run db:backfill:chunks
  */
 import 'dotenv/config';
+import { embedDocuments } from '../../common/embedding';
 import { DataSource } from 'typeorm';
 import { QdrantClient } from '@qdrant/js-client-rest';
-import OpenAI from 'openai';
 import { createHash } from 'node:crypto';
 import { getRequiredEnv } from '../../common/env.util';
 import { chunkPolicyContent, CHUNK_THRESHOLD } from '../../common/content-chunking';
@@ -26,7 +26,6 @@ const qdrant = new QdrantClient({
   url: process.env.QDRANT_URL ?? 'http://localhost:6333',
   apiKey: process.env.QDRANT_API_KEY,
 });
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 /**
  * Qdrant 포인트 ID는 UUID 또는 부호 없는 정수만 받는다. 지자체 시더는
@@ -43,15 +42,8 @@ function toUuid(seed: string): string {
 }
 
 async function embed(texts: string[]): Promise<number[][]> {
-  const out: number[][] = [];
-  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
-    const res = await openai.embeddings.create({
-      model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-      input: texts.slice(i, i + EMBED_BATCH),
-    });
-    out.push(...res.data.map((d) => d.embedding));
-  }
-  return out;
+  // 배치 쪼개기도 common/embedding.ts가 맡는다.
+  return embedDocuments(texts);
 }
 
 async function main() {

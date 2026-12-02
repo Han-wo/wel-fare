@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FACILITY_COLLECTION } from '../../common/qdrant-collections';
 import { ConfigService } from '@nestjs/config';
-import { OpenAIEmbeddings } from '@langchain/openai';
+import { embedQuery, embeddingModelName } from '../../common/embedding';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import { TraceFacade } from './trace-facade.service';
 import type {
@@ -76,7 +76,6 @@ type QdrantFilter = NonNullable<
 @Injectable()
 export class VectorRetrievalService {
   private readonly logger = new Logger(VectorRetrievalService.name);
-  private readonly embeddings: OpenAIEmbeddings;
   private readonly qdrantClient: QdrantClient;
   private readonly collectionName: string;
 
@@ -89,11 +88,6 @@ export class VectorRetrievalService {
     private readonly reranker: RerankerService,
   ) {
     this.hybridEnabled = this.config.get('RAG_HYBRID_SEARCH', 'on') !== 'off';
-    this.embeddings = new OpenAIEmbeddings({
-      model: this.config.get('OPENAI_EMBEDDING_MODEL', 'text-embedding-3-small'),
-      openAIApiKey: this.config.get('OPENAI_API_KEY'),
-    });
-
     this.qdrantClient = new QdrantClient({
       url: this.config.get('QDRANT_URL', 'http://localhost:6333'),
       apiKey: this.config.get('QDRANT_API_KEY'),
@@ -289,6 +283,9 @@ export class VectorRetrievalService {
             should: [
               { key: 'source', match: { value: 'applyhome' } },
               { key: 'source', match: { value: 'myhome_announcement' } },
+              // LH청약플러스 공고. 마이홈 공고(293건)에는 청년 매입임대가
+              // 사실상 없어서, 이 소스가 그 공백을 메운다.
+              { key: 'source', match: { value: 'lh_notice' } },
               { key: 'source', match: { value: 'applyhome_cmpet' } },
               { key: 'source', match: { value: 'applyhome_stat' } },
             ],
@@ -301,6 +298,7 @@ export class VectorRetrievalService {
           should: [
             { key: 'source', match: { value: 'applyhome' } },
             { key: 'source', match: { value: 'myhome_announcement' } },
+            { key: 'source', match: { value: 'lh_notice' } },
             { key: 'source', match: { value: 'applyhome_cmpet' } },
             { key: 'source', match: { value: 'applyhome_stat' } },
           ],
@@ -335,13 +333,16 @@ export class VectorRetrievalService {
               should: [
                 { key: 'source', match: { value: 'lh_housing' } },
                 { key: 'source', match: { value: 'bokjiro' } },
+                // 매입임대·전세임대·행복주택 모집공고. 단지 정보(lh_housing)는
+                // "어디 있는지"만 알려주고 "언제 신청하는지"가 없다.
+                { key: 'source', match: { value: 'lh_notice' } },
               ],
             },
             denseScoreThreshold: 0.35,
           });
           const merged = await this.rerankHits(normalizedQuestion, candidates, 9);
           this.traceVectorSearch(traceId, 'Qdrant 주거 지원 검색', question, merged, {
-            sources: ['lh_housing', 'bokjiro'],
+            sources: ['lh_housing', 'bokjiro', 'lh_notice'],
           });
           return merged.map((result, index) =>
             toRetrievalItem(result.payload ?? {}, result.score, index),
@@ -600,13 +601,25 @@ export class VectorRetrievalService {
       .map((entry) => entry.hit);
   }
 
-  private async embedQueryCached(question: string, namespace: string) {
-    const model = this.config.get('OPENAI_EMBEDDING_MODEL', 'text-embedding-3-small');
+  private async embedQueryCached(question: string, _namespace: string) {
+    // 캐시 키에 네임스페이스를 넣지 않는다.
+    //
+    // 임베딩 벡터는 (모델, 텍스트, input_type)만으로 정해진다 — 어느 검색에
+    // 쓰이는지는 결과에 영향이 없다. 전에는 키가
+    // `embedding:${namespace}`였고, 같은 질문으로 general-welfare /
+    // youth-policy / housing-announcements / rental-support를 돌리면
+    // 똑같은 문장을 네 번 임베딩하고 네 번 과금했다.
+    //
+    // 공급자는 키에 남긴다 — embeddingModelName()이 'voyage:voyage-4'처럼
+    // 공급자를 포함한다. 차원이 다른 벡터를 섞으면 Qdrant가 거부하거나
+    // 엉뚱한 이웃을 돌려준다.
+    const model = embeddingModelName();
     const { value } = await this.ragCache.getOrLoad<number[]>({
-      namespace: `embedding:${namespace}`,
+      namespace: 'embedding',
       keyParts: [model, question],
       ttlSeconds: EMBEDDING_CACHE_TTL_SECONDS,
-      loader: () => this.embeddings.embedQuery(question),
+      // 질의는 input_type='query'로 임베딩된다(색인은 'document').
+      loader: () => embedQuery(question),
     });
 
     return value;

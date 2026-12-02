@@ -12,10 +12,10 @@
  * 실행: ts-node -r dotenv/config --transpile-only src/database/seeds/applyhome-stat.seed.ts
  */
 import axios from 'axios';
+import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
-import OpenAI from 'openai';
 import { getRequiredEnv } from '../../common/env.util';
 import {
   buildIncrementalSyncPlan,
@@ -34,7 +34,6 @@ const qdrant = new QdrantClient({
   url: process.env.QDRANT_URL ?? 'http://localhost:6333',
   apiKey: process.env.QDRANT_API_KEY,
 });
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 type StatRecord = Record<string, unknown>;
 type PreparedStatGroup = PreparedSyncItem<{ id: string; label: string; content: string }>;
@@ -292,11 +291,8 @@ function buildApsPrzwnerContent(records: StatRecord[]): string {
 
 // ── 임베딩 ────────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map(d => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 // ── 포인트 ID ─────────────────────────────────────────────

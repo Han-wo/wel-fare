@@ -7,6 +7,7 @@
  * Point ID offset: 1_500_000_000 (기존 시더와 충돌 없는 구간)
  */
 import axios from 'axios';
+import { embedDocuments } from '../../common/embedding';
 import {
   collectDesiredPointIds,
   expandToChunkPoints,
@@ -17,7 +18,6 @@ import * as http from 'node:http';
 import * as https from 'node:https';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { getRequiredEnv } from '../../common/env.util';
 import {
@@ -56,7 +56,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 타입 (실제 API 응답 기반) ─────────────────────────────
 interface YouthPolicy {
@@ -305,11 +304,8 @@ async function fetchYouthPolicies(
 
 // ── 임베딩 ─────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 function preparePolicies(policies: YouthPolicy[]): PreparedYouthPolicy[] {

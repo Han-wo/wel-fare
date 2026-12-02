@@ -1,18 +1,7 @@
 import { QdrantClient } from '@qdrant/js-client-rest';
+// 차원은 임베딩 공급자가 정한다 — 컬렉션과 벡터가 어긋나면 적재가 전부 실패한다.
+import { embeddingDimension } from '../../common/embedding';
 
-function resolveVectorSize() {
-  const explicit = process.env.QDRANT_VECTOR_SIZE;
-  if (explicit) {
-    const parsed = Number(explicit);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-
-  const model = process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small';
-  if (model === 'text-embedding-3-large') return 3072;
-  if (model === 'text-embedding-3-small') return 1536;
-
-  return 1536;
-}
 
 async function seedQdrant() {
   const client = new QdrantClient({
@@ -27,7 +16,7 @@ async function seedQdrant() {
 
   if (!exists) {
     await client.createCollection(collectionName, {
-      vectors: { size: resolveVectorSize(), distance: 'Cosine' },
+      vectors: { size: embeddingDimension(), distance: 'Cosine' },
       optimizers_config: { default_segment_number: 2 },
     });
 

@@ -14,13 +14,13 @@
  * 실행: pnpm --filter @welfare-ai/api run db:seed:static-docs
  */
 import * as fs from 'node:fs';
+import { embedDocuments } from '../../common/embedding';
 import { expandToChunkPoints, type ChunkPoint } from './chunk-points.util';
 import { recordSeedRun } from './sync-log.util';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { getRequiredEnv } from '../../common/env.util';
 import {
@@ -51,7 +51,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 타입 ─────────────────────────────────────────────────
 interface StaticDoc {
@@ -153,11 +152,8 @@ function toRelationalPolicyInput(doc: StaticDoc): RelationalPolicyUpsertInput {
 
 // ── 임베딩 ───────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 // ── 저장 ─────────────────────────────────────────────────

@@ -4,6 +4,7 @@
  * 실행: ts-node --transpile-only src/database/seeds/welfare-api.seed.ts
  */
 import axios from 'axios';
+import { embedDocuments } from '../../common/embedding';
 import {
   collectDesiredPointIds,
   expandToChunkPoints,
@@ -20,7 +21,6 @@ import './http-agent'; // axios keepAlive 글로벌 적용
 import * as xml2js from 'xml2js';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { createHash } from 'node:crypto';
 import { getRequiredAnyEnv, getRequiredEnv } from '../../common/env.util';
@@ -59,7 +59,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 타입 ─────────────────────────────────────────────────
 interface PolicyListItem {
@@ -269,11 +268,8 @@ async function fetchDetail(
 
 // ── 임베딩 ─────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 function preparePolicies(policies: PolicyDetail[]): PreparedPolicy[] {
