@@ -148,7 +148,7 @@ export class RagOrchestratorService {
       sessionId,
       userId,
       question,
-      model: this.config.get('OPENAI_CHAT_MODEL', 'gpt-5-mini'),
+      model: this.config.get('ANTHROPIC_CHAT_MODEL', 'claude-opus-5-5'),
     });
     // 직전 턴이 HITL 클래리피케이션으로 끝났고 이번 메시지가 그 보충 답변이면,
     // 재라우팅하지 않고 원래 질문·라우트를 복원해 이어서 실행한다.

@@ -1,6 +1,5 @@
 import { Annotation, END, START, StateGraph, type BaseCheckpointSaver } from '@langchain/langgraph';
-import type { ChatOpenAI } from '@langchain/openai';
-import { createAnswerLlm } from './agent-llm';
+import { createAnswerLlm, messageText, type GraphLlm } from './agent-llm';
 import {
   AIMessage,
   HumanMessage,
@@ -97,7 +96,7 @@ function formatProfile(profile: UserProfile | null): string {
 }
 
 async function streamAnswer(
-  llm: ChatOpenAI,
+  llm: GraphLlm,
   state: PostApplicationGraphState,
   emitToken: (token: string) => void,
   config?: RunnableConfig,
@@ -115,9 +114,10 @@ async function streamAnswer(
     const aiChunk = chunk as AIMessageChunk;
     chunks.push(aiChunk);
 
-    if (typeof aiChunk.content === 'string' && aiChunk.content) {
-      answer += aiChunk.content;
-      emitToken(aiChunk.content);
+    const chunkText = messageText(aiChunk.content);
+    if (chunkText) {
+      answer += chunkText;
+      emitToken(chunkText);
     }
   }
 

@@ -16,7 +16,7 @@ const CANDIDATES: RerankCandidate[] = [
 
 function makeService(scorerResult: () => Promise<unknown>): RerankerService {
   const service = new RerankerService(
-    makeConfig({ OPENAI_API_KEY: 'test-key' }),
+    makeConfig({ ANTHROPIC_API_KEY: 'test-key' }),
   );
   (service as unknown as { scorer: { invoke: () => Promise<unknown> } }).scorer = {
     invoke: scorerResult,
@@ -25,14 +25,14 @@ function makeService(scorerResult: () => Promise<unknown>): RerankerService {
 }
 
 describe('RerankerService', () => {
-  it('OPENAI_API_KEY가 없으면 비활성 — null 반환', async () => {
+  it('ANTHROPIC_API_KEY가 없으면 비활성 — null 반환', async () => {
     const service = new RerankerService(makeConfig({}));
     expect(await service.rerank('청년월세', CANDIDATES)).toBeNull();
   });
 
   it('RAG_RERANK_ENABLED=off면 null 반환', async () => {
     const service = new RerankerService(
-      makeConfig({ OPENAI_API_KEY: 'test-key', RAG_RERANK_ENABLED: 'off' }),
+      makeConfig({ ANTHROPIC_API_KEY: 'test-key', RAG_RERANK_ENABLED: 'off' }),
     );
     expect(await service.rerank('청년월세', CANDIDATES)).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ChatOpenAI } from '@langchain/openai';
+import { createClaudeModel, smallModelName } from './agent-llm';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import type { RouteFallbackClassifier, RouteFallbackResult } from './route-fallback';
@@ -20,9 +20,12 @@ export class RouteLlmFallbackService implements RouteFallbackClassifier {
   private readonly classifier;
 
   constructor() {
-    const llm = new ChatOpenAI({
-      model: process.env.OPENAI_ROUTER_MODEL ?? 'gpt-5-nano',
+    // 라우팅은 TTFB에 직접 더해지므로 소형 모델 + 최저 effort로 둔다.
+    const llm = createClaudeModel({
+      model: process.env.ANTHROPIC_ROUTER_MODEL ?? smallModelName(),
+      effort: 'low',
       maxRetries: 1,
+      maxTokens: 512,
     });
     this.classifier = llm.withStructuredOutput(ROUTE_SCHEMA, { name: 'route_decision' });
   }

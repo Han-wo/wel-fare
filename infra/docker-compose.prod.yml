@@ -107,10 +107,21 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      # 임베딩 — 기본 Voyage(1024차원). 색인/질의를 input_type으로 구분한다.
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-voyage}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+      VOYAGE_EMBEDDING_MODEL: ${VOYAGE_EMBEDDING_MODEL:-voyage-4}
+      VOYAGE_OUTPUT_DIMENSION: ${VOYAGE_OUTPUT_DIMENSION:-1024}
+      # int8 스칼라 양자화 — 검색 벡터를 4분의 1로 줄인다(325MB→81MB).
+      # 컬렉션 생성 시점에만 읽힌다(db:recreate:qdrant).
+      QDRANT_QUANTIZATION: ${QDRANT_QUANTIZATION:-on}
+      # openai 공급자로 롤백할 때만 쓰인다(차원 1536 — 컬렉션 재생성 필요).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      # 대화 모델 — 답변·도구 선택은 CHAT, 보조 작업은 SMALL.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_CHAT_MODEL: ${ANTHROPIC_CHAT_MODEL:-claude-opus-5-5}
+      ANTHROPIC_SMALL_MODEL: ${ANTHROPIC_SMALL_MODEL:-claude-haiku-5-5}
       LANGCHAIN_TRACING_V2: ${LANGCHAIN_TRACING_V2:-false}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY:-}
       LANGCHAIN_PROJECT: ${LANGCHAIN_PROJECT:-welfare-ai-rag}
@@ -139,8 +150,8 @@ services:
       # ── RAG 튜닝 노브 ────────────────────────────────────────────────
       # 전부 코드에 기본값이 있어 비워둬도 동작한다. 값을 바꾸려면 여기를
       # 거쳐야 컨테이너까지 전달된다(.env.prod에만 쓰면 주입되지 않음).
-      RAG_AGENT_REASONING_EFFORT: ${RAG_AGENT_REASONING_EFFORT:-}
-      RAG_ANSWER_REASONING_EFFORT: ${RAG_ANSWER_REASONING_EFFORT:-}
+      RAG_AGENT_EFFORT: ${RAG_AGENT_EFFORT:-}
+      RAG_ANSWER_EFFORT: ${RAG_ANSWER_EFFORT:-}
       RAG_HYBRID_SEARCH: ${RAG_HYBRID_SEARCH:-}
       RAG_RERANK_ENABLED: ${RAG_RERANK_ENABLED:-}
       RAG_RERANK_MODEL: ${RAG_RERANK_MODEL:-}
@@ -150,7 +161,7 @@ services:
       RAG_ROUTE_FALLBACK_TIMEOUT_MS: ${RAG_ROUTE_FALLBACK_TIMEOUT_MS:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      OPENAI_ROUTER_MODEL: ${OPENAI_ROUTER_MODEL:-gpt-5-nano}
+      ANTHROPIC_ROUTER_MODEL: ${ANTHROPIC_ROUTER_MODEL:-}
       RAG_ROUTE_LLM_FALLBACK: ${RAG_ROUTE_LLM_FALLBACK:-on}
     ports:
       # Caddy가 TLS 종단으로 앞단에 서므로 호스트 루프백에만 바인딩

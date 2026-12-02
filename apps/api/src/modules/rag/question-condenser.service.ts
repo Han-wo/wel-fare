@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ChatOpenAI } from '@langchain/openai';
+import { createClaudeModel, smallModelName } from './agent-llm';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import { QUESTION_CONDENSER_SYSTEM_PROMPT } from './prompts';
@@ -29,11 +29,13 @@ export class QuestionCondenserService {
   private readonly condenser;
 
   constructor() {
-    // 지시어 치환은 reasoning이 필요 없는 작업이라 비-reasoning 모델을 쓴다.
-    // gpt-5-nano는 reasoning 토큰 때문에 5초 이상 걸려 타임아웃에 걸린다(실측).
-    const llm = new ChatOpenAI({
-      model: process.env.RAG_CONDENSE_MODEL ?? 'gpt-4o-mini',
+    // 지시어 치환은 판단이 가벼운 작업이라 소형 모델 + 최저 effort로 둔다.
+    // (예전 gpt-5-nano는 reasoning 토큰 때문에 5초를 넘겨 타임아웃에 걸렸다.)
+    const llm = createClaudeModel({
+      model: process.env.RAG_CONDENSE_MODEL ?? smallModelName(),
+      effort: 'low',
       maxRetries: 1,
+      maxTokens: 512,
     });
     this.condenser = llm.withStructuredOutput(CONDENSE_SCHEMA, { name: 'condensed_question' });
   }

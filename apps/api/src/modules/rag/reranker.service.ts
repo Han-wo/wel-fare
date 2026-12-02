@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatOpenAI } from '@langchain/openai';
+import { createClaudeModel, smallModelName } from './agent-llm';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import { RERANKER_SYSTEM_PROMPT } from './prompts';
@@ -37,21 +37,23 @@ export class RerankerService {
   private readonly enabled: boolean;
 
   constructor(config: ConfigService) {
-    const apiKey = config.get<string>('OPENAI_API_KEY');
+    const apiKey = config.get<string>('ANTHROPIC_API_KEY');
     this.enabled = config.get('RAG_RERANK_ENABLED', 'on') !== 'off' && Boolean(apiKey);
 
-    // 키가 없으면 LLM을 만들지 않는다 — ChatOpenAI 생성자가 키 부재로 던져서
+    // 키가 없으면 LLM을 만들지 않는다 — 생성자가 키 부재로 던져서
     // 모듈 부트스트랩(단위 테스트 포함)이 깨지는 것을 막는다.
     if (!this.enabled) {
       this.scorer = null;
       return;
     }
 
-    // 채점은 reasoning이 필요 없는 작업이라 비-reasoning 소형 모델을 쓴다
-    // (question-condenser와 같은 이유 — nano는 reasoning 토큰 지연이 큼).
-    const llm = new ChatOpenAI({
-      model: config.get('RAG_RERANK_MODEL', 'gpt-4o-mini'),
+    // 채점은 후보마다 돌아가므로 소형 모델 + 최저 effort로 둔다
+    // (question-condenser와 같은 이유 — 여기서 깊이를 올리면 지연·비용이 곱해진다).
+    const llm = createClaudeModel({
+      model: config.get('RAG_RERANK_MODEL', smallModelName()),
+      effort: 'low',
       maxRetries: 1,
+      maxTokens: 2048,
       apiKey,
     });
     this.scorer = llm.withStructuredOutput(RERANK_SCHEMA, { name: 'rerank_scores' });

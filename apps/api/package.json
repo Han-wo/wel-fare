@@ -36,7 +36,9 @@
     "db:seed:applyhome-cmpet": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/database/seeds/applyhome-cmpet.seed.ts",
     "db:seed:applyhome-stat": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/database/seeds/applyhome-stat.seed.ts",
     "db:backfill:chunks": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/database/seeds/chunk-backfill.seed.ts",
-    "eval:answers": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/modules/rag/eval/run-answer-quality.ts"
+    "eval:answers": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/modules/rag/eval/run-answer-quality.ts",
+    "db:recreate:qdrant": "TS_NODE_PROJECT=tsconfig.scripts.json node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/database/seeds/qdrant-recreate.seed.ts",
+    "db:seed:lh-notice": "TS_NODE_PROJECT=tsconfig.scripts.json node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/database/seeds/lh-notice.seed.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
@@ -44,6 +46,7 @@
     "@fastify/cors": "^9.0.0",
     "@fastify/helmet": "^11.0.0",
     "@fastify/static": "^9.0.0",
+    "@langchain/anthropic": "^0.3.34",
     "@langchain/community": "^0.3.0",
     "@langchain/core": "^0.3.0",
     "@langchain/langgraph": "^0.2.0",

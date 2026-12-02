@@ -1,7 +1,7 @@
 import { StateGraph, END, START, Annotation, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { tool } from '@langchain/core/tools';
-import { createAgentLlm, createAnswerLlm } from './agent-llm';
+import { createAgentLlm, createAnswerLlm, messageText } from './agent-llm';
 import { z } from 'zod';
 import {
   SystemMessage,
@@ -723,9 +723,12 @@ export function createRagGraph(
         hasToolCall = true;
       }
 
-      if (!hasToolCall && typeof aiChunk.content === 'string' && aiChunk.content) {
-        textAccumulated += aiChunk.content;
-        services.emitToken(state.traceId, aiChunk.content);
+      // Claude는 content가 블록 배열이다(thinking + text). messageText가
+      // text 블록만 모은다 — 문자열로 가정하면 답변이 통째로 비어 나간다.
+      const chunkText = hasToolCall ? '' : messageText(aiChunk.content);
+      if (chunkText) {
+        textAccumulated += chunkText;
+        services.emitToken(state.traceId, chunkText);
       }
     }
 
@@ -928,7 +931,7 @@ export function createRagGraph(
         timeout,
       ]);
 
-      const text = typeof result?.content === 'string' ? result.content.trim() : '';
+      const text = messageText(result?.content).trim();
       if (text) {
         return { text: formatCorrectionAppendix(text), mode: 'llm' };
       }
