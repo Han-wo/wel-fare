@@ -33,6 +33,14 @@ npm-debug.log*
 # Docker volumes (로컬)
 infra/volumes/
 
+# Python (임베딩 서비스)
+.venv/
+__pycache__/
+*.pyc
+
+# 시드 재개 체크포인트 — 머신마다 다른 런타임 상태다
+scripts/.sync-state/
+
 # CLAUDE
 CLAUDE.md
 
