@@ -200,6 +200,7 @@ export function mapTraceKind(source: string | null) {
     case 'housing_announcement':
     case 'applyhome':
     case 'myhome_announcement':
+    case 'lh_notice':
     case 'applyhome_cmpet':
     case 'applyhome_stat':
       return 'HousingAnnouncement';
