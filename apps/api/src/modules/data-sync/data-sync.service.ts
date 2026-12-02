@@ -14,6 +14,7 @@ import {
   type DataSyncStatus,
   type DataSyncTrigger,
 } from './entities/data-sync-log.entity';
+import { SyncAlertService, type SyncFailure } from './sync-alert.service';
 
 const SYNC_SEEDS = [
   { key: 'welfare', name: '중앙부처 복지서비스', script: 'welfare-api.seed.ts' },
@@ -163,6 +164,7 @@ export class DataSyncService {
     private readonly config: ConfigService,
     @InjectRepository(DataSyncLog)
     private readonly logRepo: Repository<DataSyncLog>,
+    private readonly syncAlert: SyncAlertService,
   ) {
     this.qdrant = new QdrantClient({
       url: config.get('QDRANT_URL', 'http://localhost:6333'),
@@ -569,6 +571,7 @@ export class DataSyncService {
     seeds: readonly SyncSeedConfig[],
   ) {
     const results: string[] = [];
+    const failures: SyncFailure[] = [];
     let allSucceeded = true;
 
     try {
@@ -586,17 +589,28 @@ export class DataSyncService {
         results.push(result.summary);
         if (!result.success) {
           allSucceeded = false;
+          failures.push({ key: seed.key, name: seed.name, reason: result.summary });
         }
       }
 
       this.logger.log(allSucceeded ? '🎉 전체 데이터 동기화 완료' : '⚠️ 일부 데이터 동기화 실패');
     } catch (error) {
       this.logger.error(`❌ 데이터 동기화 실행 실패: ${(error as Error).message}`);
+      // 루프가 끊겼으면 남은 시드는 아예 돌지 않았다. 이것도 알려야 한다.
+      allSucceeded = false;
+      failures.push({
+        key: 'run',
+        name: '동기화 실행',
+        reason: `❌ 동기화 실행이 중단됐습니다: ${(error as Error).message}`,
+      });
     } finally {
       if (this.currentRunId === runId) {
         this.currentRunId = null;
       }
       this.isSyncing = false;
+      // 실패를 logger.error로만 남기면 아무도 모른다 — sync-alert.service.ts 참고.
+      // alertRunFailure는 내부에서 모든 예외를 삼키므로 await해도 안전하다.
+      await this.syncAlert.alertRunFailure({ runId, trigger, failures });
     }
   }
 
