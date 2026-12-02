@@ -4,11 +4,13 @@
  * 실행: ts-node --transpile-only src/database/seeds/rental-housing.seed.ts
  */
 import axios from 'axios';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { getRequiredEnv } from '../../common/env.util';
 import {
@@ -17,13 +19,27 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
+import { roundRobinByProvince } from './region-rotation.util';
+import { effectivePageSize } from './page-size.util';
 
 // ── 설정 ─────────────────────────────────────────────────
 const API_KEY = getRequiredEnv('PUBLIC_DATA_API_KEY');
 const HOUSING_BASE_URL = 'https://apis.data.go.kr/1613000/HWSPR04';
-const PAGE_SIZE = 100;
+// 한 번에 받을 건수. data.go.kr 일일 한도가 요청 "횟수" 기준이라 이 값이 곧
+// 전국 갱신 가능 여부를 가른다. 100건씩 받으면 250개 시군구에 ~1,300회가 필요해
+// 하루 할당량에 들어가지 않고(실측: 188/250에서 소진), 그러면 전국 데이터가
+// 상시 이틀 이상 묵는다. 그래서 크게 요청해 보고, API가 깎거나 거부하면 100으로 내린다.
+const PAGE_SIZE_INITIAL = Number(process.env.RENTAL_PAGE_SIZE ?? 1000);
+const PAGE_SIZE_FALLBACK = 100;
+let pageSize = PAGE_SIZE_INITIAL;
+// 전역 크기는 한 실행에서 한 번만 내린다. 매번 내리면 어느 시군구가 일시적으로
+// 적게 응답한 것만으로 크기가 계속 깎여 요청 수가 오히려 늘어난다.
+// 개별 요청의 정확성은 아래 effectivePageSize가 매번 따로 보장한다.
+let pageSizeAdjusted = PAGE_SIZE_INITIAL <= PAGE_SIZE_FALLBACK;
 const EMBED_BATCH = 100;
-const CONCURRENCY = 10;       // 동시 API 요청 수
+// data.go.kr은 초당 요청 제한이 있다. 10으로 두면 250개 시군구 중 절반이
+// 제한에 걸려 통째로 빠졌다(실측). 페이지도 한 번에 다 던지지 않고 순차로 받는다.
+const CONCURRENCY = 3;        // 동시 시군구 수
 const EMBED_CONCURRENCY = 2;  // 동시에 처리할 임베딩 배치 수
 const QDRANT_RETRY_LIMIT = 3;
 const QDRANT_RETRY_DELAY_MS = 1500;
@@ -40,7 +56,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 전국 시도/시군구 코드표 ───────────────────────────────
 const REGION_CODES: { brtcCode: string; brtcNm: string; signguCode: string; signguNm: string }[] = [
@@ -403,27 +418,197 @@ function isRetryableQdrantError(error: unknown): boolean {
 }
 
 // ── API 호출 ─────────────────────────────────────────────
+/**
+ * data.go.kr 초당 요청 제한 응답.
+ *
+ * 정상 응답과 봉투 자체가 다르다 — `response`가 아니라
+ * `OpenAI_ServiceResponse.cmmMsgHeader`로 온다. 예전 코드는 `data?.response?.body`가
+ * 없으면 무조건 "데이터 없음"으로 처리해서, 제한에 걸린 시군구가 통째로 조용히
+ * 빠졌다. 250개 중 120개(48%)가 이렇게 사라지고 있었고, 실행마다 걸리는
+ * 시군구가 달라지는 데다 이 시더에는 삭제 경로가 없어서, 과거 실행들의
+ * 합집합이 Qdrant에 3만 건으로 누적돼 있었다(실제 현재 보유량이 아니다).
+ */
+// 두 제한을 반드시 구분한다 — 메시지가 비슷해 보이지만 대응이 정반대다.
+//   초당: 잠깐 쉬었다 다시 치면 된다.
+//   일일: 자정(KST)까지 절대 안 풀린다. 재시도는 할당량만 더 태운다.
+const PER_SECOND_LIMIT = /PER_SECOND_EXCEEDS_ERROR|초당 서비스 요청제한/;
+const DAILY_LIMIT = /LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR|일일 서비스 요청제한/;
+
+/** 일일 한도에 걸리면 남은 시군구를 도는 의미가 없다. 한 번만 세우고 중단한다. */
+class DailyQuotaExceeded extends Error {
+  constructor(msg: string) {
+    super(`일일 요청 한도 소진: ${msg}`);
+    this.name = 'DailyQuotaExceeded';
+  }
+}
+
+const FETCH_RETRY_ATTEMPTS = 5;
+const FETCH_RETRY_BASE_MS = 1200;
+
+function readRateLimitError(data: unknown): string | null {
+  const envelope = (data as Record<string, unknown> | undefined)?.[
+    'OpenAPI_ServiceResponse'
+  ] as Record<string, unknown> | undefined;
+  const header = envelope?.cmmMsgHeader as Record<string, unknown> | undefined;
+  if (!header) return null;
+  const msg = String(header.errMsg ?? header.returnAuthMsg ?? 'unknown');
+  return msg;
+}
+
+/**
+ * 한 페이지를 받는다.
+ *
+ * `size`를 넘기면 그 크기로 고정해 요청한다. 2페이지 이후에는 반드시 1페이지가
+ * 실제로 쓴 크기를 넘겨야 한다 — 중간에 크기가 바뀌면 offset이 어긋나 레코드가
+ * 통째로 빠진다. 그래서 크기를 낮추는 판정은 1페이지에서만 한다.
+ *
+ * 돌려주는 `size`는 "요청한 값"이 아니라 "실제로 적용된 값"이다.
+ */
 async function fetchHousing(
   brtcCode: string,
   signguCode: string,
   pageNo: number,
-): Promise<{ total: number; items: HousingItem[] }> {
+  size?: number,
+): Promise<{ total: number; items: HousingItem[]; size: number }> {
+  let lastError: unknown;
+  // size가 없으면 1페이지 탐색이다 — 실패하면 아래에서 낮출 수 있다.
+  const probing = size === undefined && pageNo === 1;
+  let requested = size ?? pageSize;
+
+  for (let attempt = 1; attempt <= FETCH_RETRY_ATTEMPTS; attempt++) {
+    try {
+      const { data } = await axios.get(`${HOUSING_BASE_URL}/rentalHouseGwList`, {
+        params: { serviceKey: API_KEY, brtcCode, signguCode, numOfRows: requested, pageNo },
+        // 1,000건 응답은 100건보다 한참 크다. 타임아웃을 같이 올린다.
+        timeout: requested > PAGE_SIZE_FALLBACK ? 30000 : 10000,
+      });
+
+      const limitMsg = readRateLimitError(data);
+      if (limitMsg) {
+        if (DAILY_LIMIT.test(limitMsg)) throw new DailyQuotaExceeded(limitMsg);
+        lastError = new Error(`요청 제한: ${limitMsg}`);
+        if (PER_SECOND_LIMIT.test(limitMsg) && attempt < FETCH_RETRY_ATTEMPTS) {
+          await sleep(FETCH_RETRY_BASE_MS * attempt);
+          continue;
+        }
+        throw lastError;
+      }
+
+      const body = data?.response?.body;
+      // 여기서 body가 없으면 진짜 "데이터 없음"(resultCode 03)이다.
+      if (!body) return { total: 0, items: [], size: requested };
+      const total = parseInt(body.totalCount ?? '0', 10);
+      if (total === 0) return { total: 0, items: [], size: requested };
+      const rawItems = body.item;
+      const arr: HousingItem[] = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
+
+      // API가 numOfRows를 조용히 깎아서 주는 경우가 있다. 깎였으면 "받은 만큼"이
+      // 이 API의 한 페이지 크기다 — 100인지 300인지 미리 추측하지 않는다.
+      const effective = probing
+        ? effectivePageSize({ requested, total, received: arr.length })
+        : requested;
+      if (probing && !pageSizeAdjusted && effective < pageSize) {
+        pageSizeAdjusted = true;
+        pageSize = effective;
+        console.log(`\n   ℹ️ API가 한 번에 ${effective}건만 줍니다 — 페이지 크기를 맞췄습니다`);
+      }
+      return { total, items: arr, size: effective };
+    } catch (error) {
+      if (error instanceof DailyQuotaExceeded) throw error;
+      // axios는 429를 예외로 던진다. 본문에 어떤 제한인지 적혀 있으므로 본다.
+      const payload = (error as { response?: { data?: unknown } })?.response?.data;
+      const payloadMsg = readRateLimitError(payload) ?? JSON.stringify(payload ?? '');
+      if (DAILY_LIMIT.test(payloadMsg)) throw new DailyQuotaExceeded(payloadMsg.slice(0, 120));
+
+      // 큰 numOfRows를 아예 거부하는 API일 수 있다. 한도 오류가 아니라면
+      // 100건으로 낮춰 다시 본다. 1페이지 탐색일 때만 — 2페이지 이후에
+      // 크기를 바꾸면 offset이 어긋난다.
+      //
+      // 첫 시도 실패로는 낮추지 않는다. 일시적 타임아웃 한 번에 전역 크기가
+      // 떨어지면 남은 시군구 전부가 10배 많은 요청을 쓰게 된다. 같은 크기로
+      // 한 번 더 해보고 그래도 실패할 때 낮춘다.
+      if (probing && requested > PAGE_SIZE_FALLBACK && attempt >= 2) {
+        requested = PAGE_SIZE_FALLBACK;
+        if (!pageSizeAdjusted) {
+          pageSizeAdjusted = true;
+          pageSize = PAGE_SIZE_FALLBACK;
+          console.log(
+            `\n   ℹ️ numOfRows를 키운 요청이 거부됨 — 페이지 크기를 ${PAGE_SIZE_FALLBACK}건으로 내립니다`,
+          );
+        }
+      }
+
+      lastError = error;
+      if (attempt === FETCH_RETRY_ATTEMPTS) break;
+      await sleep(FETCH_RETRY_BASE_MS * attempt);
+    }
+  }
+
+  // 조용히 0건을 돌려주지 않는다 — 호출부가 실패를 세어 보고한다.
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+
+// ── 진행 상태 (이어받기) ──────────────────────────────────
+/**
+ * data.go.kr 일일 한도(실측: 250개 시군구를 한 번에 못 돈다) 때문에
+ * 한 번 실행으로 전국을 다 받을 수 없다. 끝까지 받은 시군구를 기록해 두고,
+ * 다음 실행에서 그 지역을 건너뛰어 남은 곳부터 이어받는다.
+ *
+ * ⚠️ 이 파일은 캐시지 원본이 아니다. 지워도 전부 다시 받을 뿐 데이터는
+ *    안전하다(증분 동기화가 syncHash로 중복을 거른다).
+ *
+ * 왜 순서를 섞는가: 지역 코드 순으로 돌면 한도에 걸릴 때마다 뒤쪽 시도
+ *    (전남·경북·제주…)가 통째로 비어 영영 안 들어온다. 실제로 그렇게 돼서
+ *    서울 7,202 / 전남 0 같은 23.9배 편차가 생겼다. 시도별로 하나씩 돌아가며
+ *    뽑으면 중간에 끊겨도 모든 시도가 고르게 채워진다.
+ */
+const STATE_PATH =
+  process.env.RENTAL_SYNC_STATE_PATH ??
+  path.join(__dirname, '..', '..', '..', '..', '..', 'scripts', '.sync-state', 'rental-housing.json');
+
+/** 완료 기록의 유효기간. 지나면 다시 받아 최신화한다. */
+const STATE_TTL_DAYS = Number(process.env.RENTAL_SYNC_STATE_TTL_DAYS ?? 7);
+
+type SyncState = { completed: Record<string, string> };
+
+const regionKey = (r: { brtcCode: string; signguCode: string }) => `${r.brtcCode}_${r.signguCode}`;
+
+function loadState(): SyncState {
   try {
-    const { data } = await axios.get(`${HOUSING_BASE_URL}/rentalHouseGwList`, {
-      params: { serviceKey: API_KEY, brtcCode, signguCode, numOfRows: PAGE_SIZE, pageNo },
-      timeout: 10000,
-    });
-    const body = data?.response?.body;
-    if (!body) return { total: 0, items: [] };
-    const total = parseInt(body.totalCount ?? '0', 10);
-    if (total === 0) return { total: 0, items: [] };
-    const rawItems = body.item;
-    const arr: HousingItem[] = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
-    return { total, items: arr };
+    const raw = fs.readFileSync(STATE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as SyncState;
+    if (parsed && typeof parsed.completed === 'object') return parsed;
   } catch {
-    return { total: 0, items: [] };
+    // 파일이 없거나 깨졌으면 빈 상태로 시작한다 — 전부 다시 받을 뿐이다.
+  }
+  return { completed: {} };
+}
+
+function saveState(state: SyncState): void {
+  try {
+    fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+    fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2));
+  } catch (e) {
+    console.warn(`  진행 상태 저장 실패(무시): ${(e as Error).message}`);
   }
 }
+
+function isFresh(state: SyncState, r: { brtcCode: string; signguCode: string }): boolean {
+  const at = state.completed[regionKey(r)];
+  if (!at) return false;
+  const age = Date.now() - new Date(at).getTime();
+  return Number.isFinite(age) && age < STATE_TTL_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function markDone(state: SyncState, r: { brtcCode: string; signguCode: string }): void {
+  state.completed[regionKey(r)] = new Date().toISOString();
+}
+
+function countDone(state: SyncState): number {
+  return Object.keys(state.completed).length;
+}
+
 
 // ── 단지별 집계 ──────────────────────────────────────────
 function aggregateToComplexes(items: HousingItem[], brtcNm: string, signguNm: string): HousingComplex[] {
@@ -456,11 +641,8 @@ function aggregateToComplexes(items: HousingItem[], brtcNm: string, signguNm: st
 
 // ── 임베딩 ─────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 function prepareComplexes(items: HousingComplex[]): PreparedHousingComplex[] {
@@ -576,40 +758,126 @@ async function upsertToNeo4j(complexes: PreparedHousingComplex[]): Promise<void>
 async function main() {
   console.log('🏠 공공임대주택 단지정보 적재 시작');
   await ensureNeo4jConstraints(neo4jDriver);
-  console.log(`   대상: ${REGION_CODES.length}개 시군구`);
+
+  const state = loadState();
+  const ordered = roundRobinByProvince(REGION_CODES);
+  const pending = ordered.filter((r) => !isFresh(state, r));
+  const skipped = ordered.length - pending.length;
+  console.log(`   대상: ${ordered.length}개 시군구 (최근 ${STATE_TTL_DAYS}일 내 완료 ${skipped}개 건너뜀 → ${pending.length}개)`);
+
+  // 전부 신선하면 받을 게 없다. 이건 수집 실패가 아니라 정상적인 '할 일 없음'이다.
+  // 아래 0건 가드가 이 경우까지 실패로 올려서, 체크포인트가 250/250인 날의
+  // 수동 실행이 data_sync_logs에 FAILED를 남겼다. 근거가 있는 0건은 통과시킨다.
+  if (pending.length === 0) {
+    console.log(
+      `\n✅ 전국 ${ordered.length}개 시군구가 모두 ${STATE_TTL_DAYS}일 내에 갱신됐습니다 — 받을 게 없습니다.\n` +
+        `   다시 받으려면 ${STATE_PATH} 를 지우거나 해당 지역 항목을 제거하세요.`,
+    );
+    return;
+  }
 
   const allComplexes: HousingComplex[] = [];
   const seen = new Set<number>();
+  let quotaHit = false;
+
+  // 끝까지 못 받은 시군구. 조용히 넘기지 않고 마지막에 보고한다.
+  const failedRegions: { name: string; reason: string }[] = [];
 
   async function fetchRegion(region: typeof REGION_CODES[0]): Promise<HousingComplex[]> {
     const { brtcCode, brtcNm, signguCode, signguNm } = region;
-    const { total, items } = await fetchHousing(brtcCode, signguCode, 1);
-    if (total === 0) return [];
-    let allItems = [...items];
-    const pages = Math.ceil(total / PAGE_SIZE);
-    const pagePromises: Promise<HousingItem[]>[] = [];
-    for (let p = 2; p <= pages; p++) {
-      pagePromises.push(fetchHousing(brtcCode, signguCode, p).then(r => r.items));
+    try {
+      const first = await fetchHousing(brtcCode, signguCode, 1);
+      if (first.total === 0) return [];
+      let allItems = [...first.items];
+      // 1페이지가 실제로 적용받은 크기를 그대로 쓴다. 다른 시군구가 동시에
+      // 크기를 낮춰도 이 시군구의 offset은 흔들리지 않는다.
+      const size = first.size;
+      const pages = Math.ceil(first.total / size);
+      // 페이지를 한꺼번에 던지면 그 자체로 초당 제한을 넘긴다. 순차로 받는다.
+      for (let p = 2; p <= pages; p++) {
+        const more = await fetchHousing(brtcCode, signguCode, p, size);
+        allItems = allItems.concat(more.items);
+      }
+      return aggregateToComplexes(allItems, brtcNm, signguNm);
+    } catch (error) {
+      // 일일 한도는 더 돌아도 소용없다 — 위로 올려 전체를 멈춘다.
+      if ((error as Error).name === 'DailyQuotaExceeded') throw error;
+      failedRegions.push({
+        name: `${brtcNm} ${signguNm}`,
+        reason: (error as Error).message.slice(0, 80),
+      });
+      return [];
     }
-    const morePages = await Promise.all(pagePromises);
-    morePages.forEach(m => allItems = allItems.concat(m));
-    return aggregateToComplexes(allItems, brtcNm, signguNm);
   }
 
-  for (let i = 0; i < REGION_CODES.length; i += CONCURRENCY) {
-    const chunk = REGION_CODES.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(chunk.map(fetchRegion));
-    for (const complexes of results) {
-      for (const c of complexes) {
+  for (let i = 0; i < pending.length && !quotaHit; i += CONCURRENCY) {
+    const chunk = pending.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(chunk.map(fetchRegion));
+
+    results.forEach((res, idx) => {
+      if (res.status === 'rejected') {
+        // fetchRegion은 일일 한도만 위로 던진다.
+        if ((res.reason as Error)?.name === 'DailyQuotaExceeded') quotaHit = true;
+        return;
+      }
+      // 끝까지 받은 시군구만 완료로 기록한다 — 중간에 끊긴 지역을
+      // 완료로 표시하면 다음 실행에서 영영 건너뛴다.
+      markDone(state, chunk[idx]);
+      for (const c of res.value) {
         if (!seen.has(c.hsmpSn)) {
           seen.add(c.hsmpSn);
           allComplexes.push(c);
         }
       }
-    }
-    process.stdout.write(`   수집 중: ${Math.min(i + CONCURRENCY, REGION_CODES.length)}/${REGION_CODES.length} 시군구\r`);
+    });
+
+    process.stdout.write(`   수집 중: ${Math.min(i + CONCURRENCY, pending.length)}/${pending.length} 시군구\r`);
   }
+  saveState(state);
   console.log(`\n✅ 수집 완료: ${allComplexes.length}개 단지`);
+
+  // 여기까지 왔으면 pending > 0이다 — 요청을 보냈는데 0건이면 상류 문제다.
+  if (allComplexes.length === 0) {
+    // 빈 수집을 "변경 없음"으로 넘기면 상류가 막힌 것이 성공으로 기록되고,
+    // data_sync_logs가 최신인 척한다. 오늘 시설·임대 시더가 그래서 몇 달간
+    // 깨진 채 방치됐다. 0건은 무조건 실패로 올린다.
+    throw new Error(
+      quotaHit
+        ? '일일 요청 한도로 한 건도 받지 못했습니다 — 자정(KST) 이후 재실행하세요'
+        : '단지를 한 건도 받지 못했습니다 — 상류 API를 확인하세요',
+    );
+  }
+
+  if (quotaHit) {
+    console.error(
+      `\n⛔ 일일 요청 한도 소진 — 여기까지만 적재합니다.\n` +
+        `   완료 ${countDone(state)}/${ordered.length} 시군구. 자정(KST) 이후 다시 실행하면 이어서 받습니다.`,
+    );
+  }
+
+  // 시도별 수집 현황. 특정 지역이 통째로 비면 여기서 바로 보인다.
+  const byProvince = new Map<string, number>();
+  for (const c of allComplexes) byProvince.set(c.brtcNm, (byProvince.get(c.brtcNm) ?? 0) + 1);
+  if (byProvince.size) {
+    const line = [...byProvince.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k} ${v}`)
+      .join(', ');
+    console.log(`   시도별: ${line}`);
+  }
+
+  // 실패한 시군구가 있으면 적재를 진행하되 반드시 드러낸다. 이 시더에는
+  // 삭제 경로가 없어서, 일부만 받은 채 "성공"으로 끝나면 빠진 지역이 영영
+  // 빈 채로 남거나 과거 데이터가 최신인 척 남는다.
+  if (failedRegions.length > 0) {
+    console.error(`\n⚠️ ${failedRegions.length}/${REGION_CODES.length}개 시군구 수집 실패`);
+    for (const f of failedRegions.slice(0, 10)) {
+      console.error(`   - ${f.name}: ${f.reason}`);
+    }
+    if (failedRegions.length > 10) {
+      console.error(`   ... 외 ${failedRegions.length - 10}개`);
+    }
+  }
 
   const prepared = prepareComplexes(allComplexes);
   const plan = await buildIncrementalSyncPlan({
@@ -625,6 +893,9 @@ async function main() {
 
   if (plan.vectorUpdates.length === 0 && plan.graphUpdates.length === 0) {
     console.log('✅ 변경 없음');
+    if (quotaHit) {
+      throw new Error('일일 한도로 전국을 다 돌지 못했습니다 — 이어받기 필요');
+    }
     return;
   }
 

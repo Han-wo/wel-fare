@@ -6,13 +6,14 @@
  * 실행: ts-node -r dotenv/config --transpile-only src/database/seeds/housing-announcement.seed.ts
  */
 import axios from 'axios';
+import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
-import OpenAI from 'openai';
 import { ensureNeo4jConstraints } from './neo4j-constraints';
 import { getRequiredEnv } from '../../common/env.util';
+import { effectivePageSize } from './page-size.util';
 import {
   buildIncrementalSyncPlan,
   makeSyncHash,
@@ -23,7 +24,12 @@ import { buildQdrantVectors } from '../../common/sparse-vector';
 // ── 설정 ─────────────────────────────────────────────────
 const API_KEY = getRequiredEnv('PUBLIC_DATA_API_KEY');
 const BASE_URL = 'https://apis.data.go.kr/1613000/HWSPR02';
-const PAGE_SIZE = 1000; // 데이터 적어서 한 번에 수집
+// 한 요청에 1,000건을 요청한다. 실측: 임대 엔드포인트가 236건을 한 번에 줬으므로
+// 이 제공기관(1613000)은 큰 numOfRows를 그대로 적용한다.
+const PAGE_SIZE = 1000;
+// 공고가 늘어나면 1,000건을 넘는다. 그때 조용히 잘리지 않도록 페이징한다.
+// 무한 루프 방지 상한 — 이 값에 닿으면 경고를 띄운다.
+const MAX_PAGES = 20;
 const EMBED_BATCH = 100;
 const COLLECTION = process.env.QDRANT_COLLECTION ?? 'welfare_policies';
 
@@ -38,7 +44,6 @@ const neo4jDriver = neo4j.driver(
     getRequiredEnv('NEO4J_PASSWORD'),
   ),
 );
-const openai = new OpenAI({ apiKey: getRequiredEnv('OPENAI_API_KEY') });
 
 // ── 타입 ─────────────────────────────────────────────────
 interface AnnouncementItem {
@@ -93,20 +98,64 @@ function annoPointId(pblancId: string, houseSn: number, type: string): number {
 }
 
 // ── API 호출 ─────────────────────────────────────────────
+/**
+ * 공고 목록을 끝까지 받는다.
+ *
+ * 왜 페이징하나: 전에는 totalCount를 읽고도 1페이지만 받았다. 지금은 공고가
+ * 적어서(임대 236 / 분양 66) 티가 안 나지만, 1,000건을 넘으면 넘는 만큼이
+ * 조용히 사라진다. 에러도 로그도 안 남는다 — 오늘 다른 시드에서 세 번 당한
+ * 패턴이다. 그래서 받은 수와 totalCount가 다르면 소리 내 알린다.
+ */
 async function fetchAnnouncements(
   endpoint: string,
   type: 'rental' | 'sale',
 ): Promise<AnnouncementItem[]> {
-  const { data } = await axios.get(`${BASE_URL}/${endpoint}`, {
-    params: { serviceKey: API_KEY, numOfRows: PAGE_SIZE, pageNo: 1 },
-    timeout: 15000,
-  });
-  const body = data?.response?.body;
-  const total = parseInt(body?.totalCount ?? '0', 10);
-  if (total === 0) return [];
-  const rawItems = body?.item;
-  const arr: Record<string, unknown>[] = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
-  return arr.map((i) => ({
+  const collected: Record<string, unknown>[] = [];
+  let total = 0;
+  let size = PAGE_SIZE;
+
+  for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
+    const { data } = await axios.get(`${BASE_URL}/${endpoint}`, {
+      params: { serviceKey: API_KEY, numOfRows: size, pageNo },
+      timeout: 15000,
+    });
+    const body = data?.response?.body;
+    if (!body) break;
+
+    if (pageNo === 1) {
+      total = parseInt(body.totalCount ?? '0', 10);
+      if (total === 0) return [];
+    }
+
+    const rawItems = body.item;
+    const page: Record<string, unknown>[] = Array.isArray(rawItems)
+      ? rawItems
+      : rawItems
+        ? [rawItems]
+        : [];
+    if (page.length === 0) break;
+    collected.push(...page);
+
+    // API가 numOfRows를 깎았으면 받은 만큼이 한 페이지다(page-size.util 참고).
+    if (pageNo === 1) size = effectivePageSize({ requested: size, total, received: page.length });
+    if (collected.length >= total) break;
+
+    if (pageNo === MAX_PAGES) {
+      console.error(
+        `   ⚠️ ${endpoint}: 페이지 상한 ${MAX_PAGES}에 도달했습니다 ` +
+          `(${collected.length}/${total}건). MAX_PAGES를 올려야 합니다.`,
+      );
+    }
+  }
+
+  // 조용히 덜 받고 끝내지 않는다.
+  if (total > 0 && collected.length < total) {
+    console.error(
+      `   ⚠️ ${endpoint}: ${total}건 중 ${collected.length}건만 받았습니다 — 일부 공고가 빠집니다.`,
+    );
+  }
+
+  return collected.map((i) => ({
     pblancId: String(i.pblancId ?? ''),
     houseSn: Number(i.houseSn ?? 0),
     sttusNm: String(i.sttusNm ?? ''),
@@ -126,11 +175,8 @@ async function fetchAnnouncements(
 
 // ── 임베딩 ─────────────────────────────────────────────
 async function embedTexts(texts: string[]): Promise<number[][]> {
-  const res = await openai.embeddings.create({
-    model: process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.map((d) => d.embedding);
+  // 공급자·차원·배치는 common/embedding.ts가 단독으로 정한다.
+  return embedDocuments(texts);
 }
 
 function prepareAnnouncements(items: AnnouncementItem[]): PreparedAnnouncement[] {
@@ -252,6 +298,16 @@ async function main() {
 
   const allItems = [...rentalItems, ...saleItems];
   console.log(`   총 ${allItems.length}건`);
+
+  // 0건은 "변경 없음"이 아니라 수집 실패다. 조용히 넘기면 공고가 통째로
+  // 사라진 걸 아무도 모른다 — 시설 시드가 이 패턴으로 몇 달간 깨져 있었고
+  // 임대주택·복지로 시드도 같은 이유로 데이터를 잃었다.
+  if (allItems.length === 0) {
+    throw new Error(
+      '모집공고를 한 건도 받지 못했습니다 — ' +
+        'API 키 일일 한도, 응답 구조 변경, 서비스 장애 중 하나입니다.',
+    );
+  }
 
   const prepared = prepareAnnouncements(allItems);
   const plan = await buildIncrementalSyncPlan({
