@@ -1,0 +1,110 @@
+/* Lucian UX/UI Prompt #244 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#244 */
+
+/* 원본은 300×480 카드 안에서 자체 스크롤 상자를 올려 보냈다. 우리 가입 폼은
+ * 일반 페이지라 스크롤 대상이 창(window)이다 — 이동 거리 계산만 창 기준으로
+ * 바꾸고, 가속 곡선(1-(1-k)³)과 520ms는 원본 그대로 쓴다.
+ *
+ * 색: 원본은 #E11D48 / #10B981을 직접 박아 둔다. 우리 팔레트는 단색 램프
+ * 위에 상태색만 따로 두므로 --ux-danger / --ux-mint로 바꿨다.
+ *
+ * 가져오지 않은 것: 입력칸 자체의 면 스타일(.u244-in)과 통과 표시 동그라미
+ * (.u244-ok). 우리 폼은 globals.css의 .input을 쓰고 select·라디오 묶음도
+ * 섞여 있어, 원본이 전제한 단일 text 입력 모양과 맞지 않는다. */
+
+/* 요약: 0fr → 1fr로 내려온다. */
+.u244-sm {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  transition:
+    grid-template-rows 0.4s cubic-bezier(0.3, 1, 0.4, 1),
+    margin 0.4s;
+}
+.u244-sm > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.u244-sm.is-err {
+  grid-template-rows: 1fr;
+  margin-top: 14px;
+}
+
+.u244-sb {
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--ux-danger) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ux-danger) 30%, transparent);
+}
+.u244-sb b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 850;
+  color: var(--ux-danger);
+}
+.u244-sb b i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ux-danger);
+  color: #fff;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.u244-sb ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 22px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.u244-sb li {
+  margin-top: 2px;
+  transition: opacity 0.25s;
+}
+/* 고친 항목은 목록에 남긴 채 줄을 긋는다 — 무엇을 고쳤는지 보이게. */
+.u244-sb li.is-fixed {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.u244-sb button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--ux-danger);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.u244-sb button:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+
+/* 틀린 칸은 좌우로 흔들린다. */
+.u244-fd.is-shake {
+  animation: u244-sh 0.4s;
+}
+@keyframes u244-sh {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u244-sm {
+    transition: none;
+  }
+  .u244-fd.is-shake {
+    animation: none;
+  }
+}

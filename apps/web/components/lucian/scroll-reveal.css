@@ -1,0 +1,65 @@
+/* Lucian UX/UI Prompt #251 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#251 */
+
+/* 원본은 300×480 카드 안에 자체 스크롤 상자를 두고 그 안에서 관찰했다.
+ * 여기서는 실제 페이지의 섹션에 그대로 적용하므로 관찰 루트만
+ * 뷰포트로 바꿨다(scroll-reveal.tsx). 전환 시간·커브·지연값은 원본 그대로.
+ *
+ * 면 스타일(배경·패딩·반경)은 가져오지 않았다. 우리 카드가 이미
+ * globals.css 토큰으로 디자인돼 있어서, 여기서는 "등장 모션"만 얹는다. */
+
+/* 카드: 아래에서 떠오르며 살짝 커진다. --d로 열 순서 지연. */
+.u251-cd {
+  opacity: 0;
+  transform: translateY(26px) scale(0.97);
+  transition:
+    opacity 0.5s,
+    transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-delay: var(--d, 0s);
+}
+.u251-cd.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* 아이콘: 카드가 뜬 뒤 0.18s 늦게 튀며 커진다. */
+.u251-ic {
+  transform: scale(0.4);
+  transition: transform 0.55s cubic-bezier(0.3, 1.7, 0.5, 1);
+  transition-delay: calc(var(--d, 0s) + 0.18s);
+}
+.u251-cd.is-in .u251-ic {
+  transform: none;
+}
+
+/* 섹션 제목: 들어오는 순간 밑줄이 왼쪽부터 그어진다.
+ * 원본은 color-mix로 액센트를 35% 섞는다 — 우리 액센트(blue-900)로 그대로. */
+.u251-hd h2 {
+  position: relative;
+  display: inline-block;
+}
+.u251-hd h2::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ux-accent) 35%, transparent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s;
+}
+.u251-hd.is-in h2::after {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u251-cd,
+  .u251-ic,
+  .u251-hd h2::after {
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -5,13 +5,10 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { ArrowDownUp, Calendar, Loader2, MapPin, Search } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { PolicyListCard } from '../../../components/policy/policy-list-card';
+import '../../../components/lucian/filter-reseat.css';
+import { EmptyWithFilters, type DroppableFilter } from '../../../components/lucian/empty-filters';
 import { TagPill } from '../../../components/ui/tag-pill';
-import {
-  type Policy,
-  categoryLabel,
-  deadlineTag,
-  formatAmount,
-} from '../../../lib/policy';
+import { type Policy, categoryLabel, deadlineTag, formatAmount } from '../../../lib/policy';
 import { useUserStore } from '../../../store/user.store';
 
 interface PolicyPage {
@@ -89,6 +86,41 @@ export default function PoliciesListPage() {
   }, [profile?.sidoCode]);
 
   const hasMore = page < totalPages;
+
+  /** 결과가 0건일 때 "빼면 N건"으로 제안할 수 있는 필터들. */
+  const droppableFilters: DroppableFilter[] = [
+    activeCategory
+      ? {
+          key: 'category',
+          label: CATEGORY_FILTERS.find((f) => f.key === activeCategory)?.label ?? '분야',
+        }
+      : null,
+    selectedSidoCode
+      ? {
+          key: 'sido',
+          label: SIDO_LIST.find((x) => x.code === selectedSidoCode)?.name ?? '지역',
+        }
+      : null,
+    deferredQuery ? { key: 'q', label: `검색어 "${deferredQuery}"` } : null,
+  ].filter((f): f is DroppableFilter => f !== null);
+
+  /** 그 필터 하나만 뺀 조건으로 건수만 조회한다(limit=1로 total만 읽는다). */
+  const countWithout = async (dropKey: string) => {
+    const params = new URLSearchParams();
+    if (activeCategory && dropKey !== 'category') params.set('categoryGroup', activeCategory);
+    if (selectedSidoCode && dropKey !== 'sido') params.set('sidoCode', selectedSidoCode);
+    if (deferredQuery && dropKey !== 'q') params.set('q', deferredQuery);
+    params.set('limit', '1');
+    params.set('page', '1');
+    const res = await api<PolicyPage>(`/policies?${params.toString()}`);
+    return res.total;
+  };
+
+  const dropFilter = (key: string) => {
+    if (key === 'category') setActiveCategory(null);
+    else if (key === 'sido') setSelectedSidoCode('');
+    else if (key === 'q') setQuery('');
+  };
 
   const fetchPoliciesPage = useCallback(
     async (nextPage: number, mode: 'replace' | 'append') => {
@@ -422,6 +454,7 @@ export default function PoliciesListPage() {
                 borderRadius: 999,
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border)',
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
               표시 중: {visibleCount.toLocaleString()} / {total.toLocaleString()}
@@ -452,41 +485,47 @@ export default function PoliciesListPage() {
             ))}
           </div>
         ) : policies.length === 0 ? (
-          <div
-            style={{
-              padding: '64px 0',
-              textAlign: 'center',
-              color: 'var(--text-muted)',
-              fontSize: 14,
-            }}
-          >
-            조건에 맞는 정책이 없습니다.
+          <div style={{ padding: '48px 0' }}>
+            <EmptyWithFilters
+              active={droppableFilters}
+              subject="정책"
+              countWithout={countWithout}
+              onDrop={dropFilter}
+            />
           </div>
         ) : (
           <div
-            className="two-col-grid-responsive"
+            key={activeCategory ?? 'all'}
+            className="two-col-grid-responsive ux"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(2, 1fr)',
               gap: 12,
             }}
           >
-            {policies.map((p) => {
+            {policies.map((p, i) => {
               const deadline = deadlineTag(p.applicationEnd);
               return (
-                <PolicyListCard
+                <div
                   key={p.id}
-                  title={p.name}
-                  tag={categoryLabel(p.category)}
-                  agency={p.provider ?? p.source}
-                  deadline={deadline.label}
-                  urgent={deadline.kind === 'danger'}
-                  amount={formatAmount(p.benefitAmount, p.benefitType)}
-                  desc={p.summary ?? p.targetSummary}
-                  bookmarked={bookmarkMap.has(p.id)}
-                  onClick={() => router.push(`/policies/${p.id}`)}
-                  onBookmark={() => void toggleBookmark(p.id)}
-                />
+                  className="u292-t"
+                  // display:contents면 상자가 생기지 않아 transform·animation이
+                  // 무시된다. flex로 두면 래퍼가 그리드 칸이 되고 카드가 꽉 찬다.
+                  style={{ ['--i' as string]: i, display: 'flex' }}
+                >
+                  <PolicyListCard
+                    title={p.name}
+                    tag={categoryLabel(p.category)}
+                    agency={p.provider ?? p.source}
+                    deadline={deadline.label}
+                    urgent={deadline.kind === 'danger'}
+                    amount={formatAmount(p.benefitAmount, p.benefitType)}
+                    desc={p.summary ?? p.targetSummary}
+                    bookmarked={bookmarkMap.has(p.id)}
+                    onClick={() => router.push(`/policies/${p.id}`)}
+                    onBookmark={() => void toggleBookmark(p.id)}
+                  />
+                </div>
               );
             })}
           </div>

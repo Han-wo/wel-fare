@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import './lucian-tokens.css';
 import { PwaProvider } from '@/components/pwa-provider';
 import '@xyflow/react/dist/style.css';
 

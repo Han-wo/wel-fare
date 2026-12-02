@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useChat, type ChatThinkPhase } from '../../../../hooks/useChat';
 import { MarkdownMessage } from '../../../../components/markdown';
+import '../../../../components/lucian/streaming.css';
 import { BrandMark } from '../../../../components/brand-mark';
 import { HitlPanel } from '../../../../components/hitl-panel';
 import { MessageEnter, PanelPresence } from '../../../../components/motion/enter';
@@ -272,131 +273,146 @@ export default function ChatSessionPage() {
             </div>
           )}
 
-          {messages.map((m) => {
+          {messages.map((m, mi) => {
             const isUser = m.role === 'user';
+            // 지금 토큰이 흘러오는 중인 답변 — 커서와 점은 여기에만 붙는다.
+            const streamingThis = !isUser && isStreaming && mi === messages.length - 1;
             const showThinkingAboveMessage =
               !isUser && thinkingPhases.length > 0 && thinkingAssistantId === m.id;
 
             return (
               <MessageEnter key={m.id}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: isUser ? 'flex-end' : 'flex-start',
-                }}
-              >
                 <div
-                  className="chat-message-track-responsive"
                   style={{
-                    width: '100%',
-                    maxWidth: 980,
                     display: 'flex',
-                    flexDirection: isUser ? 'row-reverse' : 'row',
-                    alignItems: 'flex-end',
-                    gap: 12,
+                    justifyContent: isUser ? 'flex-end' : 'flex-start',
                   }}
                 >
-                  {isUser ? (
-                    <div
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 999,
-                        flexShrink: 0,
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-text)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 600,
-                        fontSize: 12,
-                      }}
-                    >
-                      {initial}
-                    </div>
-                  ) : (
-                    <BrandMark />
-                  )}
                   <div
-                    className={isUser ? 'chat-user-bubble-responsive' : 'chat-assistant-bubble-responsive'}
+                    className="chat-message-track-responsive"
                     style={{
-                      minWidth: 0,
-                      maxWidth: isUser ? 'min(100%, 560px)' : 'min(100%, 760px)',
+                      width: '100%',
+                      maxWidth: 980,
                       display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: isUser ? 'flex-end' : 'flex-start',
-                      gap: showThinkingAboveMessage ? 10 : 0,
+                      flexDirection: isUser ? 'row-reverse' : 'row',
+                      alignItems: 'flex-end',
+                      gap: 12,
                     }}
                   >
-                    {showThinkingAboveMessage && (
-                      <ThinkingPhaseCard
-                        phases={thinkingPhases}
-                        expanded={thinkingExpanded}
-                        onToggle={() => setThinkingExpanded((prev) => !prev)}
-                        isStreaming={isStreaming}
-                      />
+                    {isUser ? (
+                      <div
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 999,
+                          flexShrink: 0,
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent-text)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 600,
+                          fontSize: 12,
+                        }}
+                      >
+                        {initial}
+                      </div>
+                    ) : (
+                      <span className={streamingThis ? 'ux u086-glow' : undefined}>
+                        <BrandMark />
+                      </span>
                     )}
                     <div
+                      className={
+                        isUser ? 'chat-user-bubble-responsive' : 'chat-assistant-bubble-responsive'
+                      }
                       style={{
+                        minWidth: 0,
+                        maxWidth: isUser ? 'min(100%, 560px)' : 'min(100%, 760px)',
                         display: 'flex',
-                        flexDirection: isUser ? 'row-reverse' : 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        fontSize: 13,
-                        fontWeight: 600,
-                        letterSpacing: '-0.01em',
-                        color: 'var(--text-primary)',
+                        flexDirection: 'column',
+                        alignItems: isUser ? 'flex-end' : 'flex-start',
+                        gap: showThinkingAboveMessage ? 10 : 0,
                       }}
                     >
-                      {isUser ? userName ?? '나' : 'welFareAI'}
-                      {m.createdAt && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 400,
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          {formatClockKorean(m.createdAt)}
-                        </span>
+                      {showThinkingAboveMessage && (
+                        <ThinkingPhaseCard
+                          phases={thinkingPhases}
+                          expanded={thinkingExpanded}
+                          onToggle={() => setThinkingExpanded((prev) => !prev)}
+                          isStreaming={isStreaming}
+                        />
                       )}
-                    </div>
-                    <div
-                      style={{
-                        marginTop: 6,
-                        width: '100%',
-                        borderRadius: 16,
-                        padding: isUser ? '14px 18px' : '16px 18px',
-                        background: isUser ? 'var(--accent)' : 'var(--bg-surface)',
-                        border: isUser ? 'none' : '1px solid var(--border)',
-                        boxShadow: isUser ? 'var(--shadow-md)' : 'var(--shadow)',
-                        color: isUser ? 'var(--blue-25)' : 'var(--text-primary)',
-                        borderBottomRightRadius: isUser ? 8 : 16,
-                        borderBottomLeftRadius: isUser ? 16 : 8,
-                        overflowWrap: 'anywhere',
-                      }}
-                    >
-                      {isUser ? (
-                        <p
-                          style={{
-                            margin: 0,
-                            whiteSpace: 'pre-wrap',
-                            fontSize: 15,
-                            lineHeight: 1.7,
-                            letterSpacing: '-0.01em',
-                          }}
-                        >
-                          {m.content}
-                        </p>
-                      ) : (
-                        <div className="prose-chat">
-                          <MarkdownMessage content={m.content} />
-                        </div>
-                      )}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: isUser ? 'row-reverse' : 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontSize: 13,
+                          fontWeight: 600,
+                          letterSpacing: '-0.01em',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {isUser ? (userName ?? '나') : 'welFareAI'}
+                        {m.createdAt && (
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 400,
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            {formatClockKorean(m.createdAt)}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          marginTop: 6,
+                          width: '100%',
+                          borderRadius: 16,
+                          padding: isUser ? '14px 18px' : '16px 18px',
+                          background: isUser ? 'var(--accent)' : 'var(--bg-surface)',
+                          border: isUser ? 'none' : '1px solid var(--border)',
+                          boxShadow: isUser ? 'var(--shadow-md)' : 'var(--shadow)',
+                          color: isUser ? 'var(--blue-25)' : 'var(--text-primary)',
+                          borderBottomRightRadius: isUser ? 8 : 16,
+                          borderBottomLeftRadius: isUser ? 16 : 8,
+                          overflowWrap: 'anywhere',
+                        }}
+                        className={streamingThis && m.content ? 'ux u086-stream' : undefined}
+                      >
+                        {isUser ? (
+                          <p
+                            style={{
+                              margin: 0,
+                              whiteSpace: 'pre-wrap',
+                              fontSize: 15,
+                              lineHeight: 1.7,
+                              letterSpacing: '-0.01em',
+                            }}
+                          >
+                            {m.content}
+                          </p>
+                        ) : (
+                          <div className="prose-chat">
+                            {m.content ? (
+                              <MarkdownMessage content={m.content} />
+                            ) : streamingThis ? (
+                              <span className="ux u086-dots" aria-label="생각하는 중">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
               </MessageEnter>
             );
           })}
@@ -434,27 +450,27 @@ export default function ChatSessionPage() {
 
           <PanelPresence show={Boolean(activeHitl)}>
             {activeHitl ? (
-            <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
-              <div
-                className="chat-message-track-responsive"
-                style={{
-                  width: '100%',
-                  maxWidth: 980,
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  gap: 12,
-                }}
-              >
-                <BrandMark />
-                <HitlPanel
-                  questionnaire={activeHitl}
-                  onDismiss={dismissHitl}
-                  onSubmit={(composed, answers) => {
-                    submitHitlResponse(composed, answers);
+              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                <div
+                  className="chat-message-track-responsive"
+                  style={{
+                    width: '100%',
+                    maxWidth: 980,
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                    gap: 12,
                   }}
-                />
+                >
+                  <BrandMark />
+                  <HitlPanel
+                    questionnaire={activeHitl}
+                    onDismiss={dismissHitl}
+                    onSubmit={(composed, answers) => {
+                      submitHitlResponse(composed, answers);
+                    }}
+                  />
+                </div>
               </div>
-            </div>
             ) : null}
           </PanelPresence>
 
@@ -539,8 +555,7 @@ export default function ChatSessionPage() {
                 fontSize: 11,
               }}
             >
-              <span className="kbd">⏎</span> 전송 ·{' '}
-              <span className="kbd">⇧⏎</span> 줄바꿈
+              <span className="kbd">⏎</span> 전송 · <span className="kbd">⇧⏎</span> 줄바꿈
             </div>
             <button
               className="btn-primary"

@@ -6,25 +6,32 @@ import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import {
-  ArrowRight,
-  Check,
-  ChevronLeft,
-  Eye,
-  EyeOff,
-  Loader2,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
 import { api, persistAccessToken } from '../../../lib/api';
 import { useUserStore } from '../../../store/user.store';
 import { BrandMark } from '../../../components/brand-mark';
+import {
+  ErrorSummary,
+  useErrorSummary,
+  type SummaryItem,
+} from '../../../components/lucian/error-summary';
 
 const SIDO_LIST = [
-  { code: '11', name: '서울' }, { code: '26', name: '부산' }, { code: '27', name: '대구' },
-  { code: '28', name: '인천' }, { code: '29', name: '광주' }, { code: '30', name: '대전' },
-  { code: '31', name: '울산' }, { code: '36', name: '세종' }, { code: '41', name: '경기' },
-  { code: '43', name: '충북' }, { code: '44', name: '충남' }, { code: '45', name: '전북' },
-  { code: '46', name: '전남' }, { code: '47', name: '경북' }, { code: '48', name: '경남' },
+  { code: '11', name: '서울' },
+  { code: '26', name: '부산' },
+  { code: '27', name: '대구' },
+  { code: '28', name: '인천' },
+  { code: '29', name: '광주' },
+  { code: '30', name: '대전' },
+  { code: '31', name: '울산' },
+  { code: '36', name: '세종' },
+  { code: '41', name: '경기' },
+  { code: '43', name: '충북' },
+  { code: '44', name: '충남' },
+  { code: '45', name: '전북' },
+  { code: '46', name: '전남' },
+  { code: '47', name: '경북' },
+  { code: '48', name: '경남' },
   { code: '50', name: '제주' },
 ];
 
@@ -60,6 +67,28 @@ type Step2 = z.infer<typeof step2Schema>;
 type Step3 = z.infer<typeof step3Schema>;
 
 const STEPS = ['기본 정보', '개인 정보', '추가 정보'];
+
+/** 오류 요약에 쓰는 필드 묶음. `keys`가 하나라도 틀리면 그 묶음을 짚는다.
+ *  생년월일은 칸이 셋이지만 화면에서는 한 줄이라 하나로 묶는다. */
+const STEP_GROUPS: Record<1 | 2 | 3, { key: string; label: string; keys: string[] }[]> = {
+  1: [
+    { key: 'name', label: '이름', keys: ['name'] },
+    { key: 'email', label: '이메일', keys: ['email'] },
+    { key: 'password', label: '비밀번호', keys: ['password'] },
+  ],
+  2: [
+    { key: 'birth', label: '생년월일', keys: ['birthYear', 'birthMonth', 'birthDay'] },
+    { key: 'gender', label: '성별', keys: ['gender'] },
+    { key: 'sidoCode', label: '거주 지역', keys: ['sidoCode'] },
+    { key: 'householdType', label: '가구 형태', keys: ['householdType'] },
+    { key: 'householdCount', label: '가구원 수', keys: ['householdCount'] },
+  ],
+  3: [
+    { key: 'occupationType', label: '직업', keys: ['occupationType'] },
+    { key: 'incomeBracket', label: '소득 구간', keys: ['incomeBracket'] },
+    { key: 'childrenCount', label: '자녀 수', keys: ['childrenCount'] },
+  ],
+};
 
 const INCOME_OPTIONS = [
   { value: 40, label: '기초수급자 (40% 이하)' },
@@ -135,14 +164,40 @@ function RegisterForm() {
 
   const hasChildren = form3.watch('hasChildren');
 
+  const summary = useErrorSummary();
+  const activeErrors: Record<string, unknown> = {
+    1: form1.formState.errors,
+    2: form2.formState.errors,
+    3: form3.formState.errors,
+  }[step];
+
+  /** 틀린 묶음을 화면 순서대로 뽑는다. */
+  const toItems = (errs: Record<string, unknown>): SummaryItem[] =>
+    STEP_GROUPS[step]
+      .filter((g) => g.keys.some((k) => k in errs))
+      .map((g) => ({ key: g.key, label: g.label }));
+
+  /** 아직 틀린 묶음 — 고친 항목에 줄을 긋는 기준. */
+  const remaining = new Set(
+    STEP_GROUPS[step].filter((g) => g.keys.some((k) => k in activeErrors)).map((g) => g.key),
+  );
+
+  const onInvalid = (errs: Record<string, unknown>) => summary.report(toItems(errs));
+
+  /** 단계가 바뀌면 이전 단계의 요약은 버린다. */
+  const goStep = (n: 1 | 2 | 3) => {
+    summary.clear();
+    setStep(n);
+  };
+
   const onStep1 = (data: Step1) => {
     setFormData((p) => ({ ...p, ...data }));
-    setStep(2);
+    goStep(2);
   };
 
   const onStep2 = (data: Step2) => {
     setFormData((p) => ({ ...p, ...data }));
-    setStep(3);
+    goStep(3);
   };
 
   const onStep3 = async (data: Step3) => {
@@ -197,9 +252,7 @@ function RegisterForm() {
         hasChildren: all.hasChildren ?? false,
         childrenCount: all.childrenCount ?? 0,
       });
-      router.push(
-        pendingQuestion ? `/chat?q=${encodeURIComponent(pendingQuestion)}` : '/chat',
-      );
+      router.push(pendingQuestion ? `/chat?q=${encodeURIComponent(pendingQuestion)}` : '/chat');
     } catch (e: unknown) {
       const msg = (e as { data?: { message?: string } })?.data?.message;
       setServerError(msg ?? '회원가입 중 오류가 발생했습니다.');
@@ -262,8 +315,8 @@ function RegisterForm() {
               color: 'rgba(244, 238, 255,0.7)',
             }}
           >
-            거주 지역, 가구 형태, 소득 수준을 저장해두면 실제로 신청할 수 있는 지원만
-            선별해 보여드립니다.
+            거주 지역, 가구 형태, 소득 수준을 저장해두면 실제로 신청할 수 있는 지원만 선별해
+            보여드립니다.
           </p>
 
           <div
@@ -305,7 +358,13 @@ function RegisterForm() {
       >
         <div className="auth-form-width-responsive" style={{ width: '100%', maxWidth: 420 }}>
           <div
-            style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 24,
+              flexWrap: 'wrap',
+            }}
           >
             {STEPS.map((s, i) => {
               const n = (i + 1) as 1 | 2 | 3;
@@ -374,12 +433,14 @@ function RegisterForm() {
             {stepHeadings[step].desc}
           </p>
 
+          <ErrorSummary items={summary.items} remaining={remaining} onJump={summary.goTo} />
+
           {step === 1 && (
             <form
-              onSubmit={form1.handleSubmit(onStep1)}
+              onSubmit={form1.handleSubmit(onStep1, onInvalid)}
               style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
             >
-              <div>
+              <div className="u244-fd" ref={summary.bind('name')}>
                 <label className="label">이름</label>
                 <input {...form1.register('name')} className="input" placeholder="홍길동" />
                 {form1.formState.errors.name && (
@@ -388,7 +449,7 @@ function RegisterForm() {
                   </p>
                 )}
               </div>
-              <div>
+              <div className="u244-fd" ref={summary.bind('email')}>
                 <label className="label">이메일</label>
                 <input
                   {...form1.register('email')}
@@ -402,7 +463,7 @@ function RegisterForm() {
                   </p>
                 )}
               </div>
-              <div>
+              <div className="u244-fd" ref={summary.bind('password')}>
                 <label className="label">비밀번호</label>
                 <div style={{ position: 'relative' }}>
                   <input
@@ -450,10 +511,10 @@ function RegisterForm() {
 
           {step === 2 && (
             <form
-              onSubmit={form2.handleSubmit(onStep2)}
+              onSubmit={form2.handleSubmit(onStep2, onInvalid)}
               style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
             >
-              <div>
+              <div className="u244-fd" ref={summary.bind('birth')}>
                 <label className="label">생년월일</label>
                 <div
                   className="auth-three-col-responsive"
@@ -462,19 +523,25 @@ function RegisterForm() {
                   <select {...form2.register('birthYear')} className="input">
                     <option value="">년도</option>
                     {YEARS.map((y) => (
-                      <option key={y} value={y}>{y}년</option>
+                      <option key={y} value={y}>
+                        {y}년
+                      </option>
                     ))}
                   </select>
                   <select {...form2.register('birthMonth')} className="input">
                     <option value="">월</option>
                     {MONTHS.map((m) => (
-                      <option key={m} value={m}>{m}월</option>
+                      <option key={m} value={m}>
+                        {m}월
+                      </option>
                     ))}
                   </select>
                   <select {...form2.register('birthDay')} className="input">
                     <option value="">일</option>
                     {DAYS.map((d) => (
-                      <option key={d} value={d}>{d}일</option>
+                      <option key={d} value={d}>
+                        {d}일
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -487,7 +554,7 @@ function RegisterForm() {
                 )}
               </div>
 
-              <div>
+              <div className="u244-fd" ref={summary.bind('gender')}>
                 <label className="label">성별</label>
                 <div
                   className="auth-three-col-responsive"
@@ -535,12 +602,14 @@ function RegisterForm() {
                 )}
               </div>
 
-              <div>
+              <div className="u244-fd" ref={summary.bind('sidoCode')}>
                 <label className="label">거주 지역</label>
                 <select {...form2.register('sidoCode')} className="input">
                   <option value="">지역 선택</option>
                   {SIDO_LIST.map(({ code, name }) => (
-                    <option key={code} value={code}>{name}</option>
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
                   ))}
                 </select>
                 {form2.formState.errors.sidoCode && (
@@ -550,7 +619,7 @@ function RegisterForm() {
                 )}
               </div>
 
-              <div>
+              <div className="u244-fd" ref={summary.bind('householdType')}>
                 <label className="label">가구 형태</label>
                 <div
                   className="auth-two-col-responsive"
@@ -598,11 +667,13 @@ function RegisterForm() {
                 )}
               </div>
 
-              <div>
+              <div className="u244-fd" ref={summary.bind('householdCount')}>
                 <label className="label">가구원 수</label>
                 <select {...form2.register('householdCount')} className="input">
                   {[1, 2, 3, 4, 5, 6].map((n) => (
-                    <option key={n} value={n}>{n}인 가구</option>
+                    <option key={n} value={n}>
+                      {n}인 가구
+                    </option>
                   ))}
                   <option value="7">7인 이상 가구</option>
                 </select>
@@ -630,10 +701,10 @@ function RegisterForm() {
 
           {step === 3 && (
             <form
-              onSubmit={form3.handleSubmit(onStep3)}
+              onSubmit={form3.handleSubmit(onStep3, onInvalid)}
               style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
             >
-              <div>
+              <div className="u244-fd" ref={summary.bind('occupationType')}>
                 <label className="label">직업·고용 형태</label>
                 <select {...form3.register('occupationType')} className="input">
                   <option value="EMPLOYEE">직장인 (근로자)</option>
@@ -644,11 +715,13 @@ function RegisterForm() {
                 </select>
               </div>
 
-              <div>
+              <div className="u244-fd" ref={summary.bind('incomeBracket')}>
                 <label className="label">소득 수준 (기준 중위소득)</label>
                 <select {...form3.register('incomeBracket')} className="input">
                   {INCOME_OPTIONS.map(({ value, label }) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -691,11 +764,13 @@ function RegisterForm() {
               </div>
 
               {hasChildren && (
-                <div>
+                <div className="u244-fd" ref={summary.bind('childrenCount')}>
                   <label className="label">자녀 수</label>
                   <select {...form3.register('childrenCount')} className="input">
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>{n}명</option>
+                      <option key={n} value={n}>
+                        {n}명
+                      </option>
                     ))}
                   </select>
                 </div>

@@ -61,6 +61,9 @@ export function PolicyListCard({
         padding: 18,
         cursor: onClick ? 'pointer' : 'default',
         transition: 'border-color 0.15s ease',
+        // 등장 모션 래퍼(.u292-t) 안에서도 칸을 꽉 채우도록.
+        flex: 1,
+        minWidth: 0,
       }}
     >
       <div

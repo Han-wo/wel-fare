@@ -1,15 +1,16 @@
+// Lucian UX/UI Prompt #062 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#062
 'use client';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { api, persistAccessToken } from '../../../lib/api';
 import { useUserStore } from '../../../store/user.store';
 import { BrandMark } from '../../../components/brand-mark';
+import '../../../components/lucian/login-card.css';
 
 const schema = z.object({
   email: z.string().email('올바른 이메일을 입력하세요'),
@@ -18,20 +19,51 @@ const schema = z.object({
 
 type FormData = z.infer<typeof schema>;
 
+/** 제출 버튼의 모양 단계 — idle(알약) → busy(동그라미·회전) → ok(체크). */
+type Phase = 'idle' | 'busy' | 'ok';
+
 export default function LoginPage() {
   const router = useRouter();
   const setAuth = useUserStore((s) => s.setAuth);
   const [showPw, setShowPw] = useState(false);
+  const [capsOn, setCapsOn] = useState(false);
   const [serverError, setServerError] = useState('');
+  const [phase, setPhase] = useState<Phase>('idle');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<FormData>({ resolver: zodResolver(schema) });
 
+  // 흔들림은 애니메이션이 끝나면 클래스를 떼야 다음에 다시 재생된다.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const onEnd = (e: AnimationEvent) => {
+      if (e.target === el) el.classList.remove('shake');
+    };
+    el.addEventListener('animationend', onEnd);
+    return () => el.removeEventListener('animationend', onEnd);
+  }, []);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  /** 원본과 같은 방식: 클래스를 뗀 뒤 리플로를 한 번 강제해 애니메이션을 다시 켠다. */
+  const shake = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+  };
+
   const onSubmit = async (data: FormData) => {
+    if (phase !== 'idle') return;
     setServerError('');
+    setPhase('busy');
     try {
       const res = await api<{
         accessToken: string;
@@ -39,11 +71,20 @@ export default function LoginPage() {
       }>('/auth/login', { method: 'POST', body: data });
       persistAccessToken(res.accessToken);
       setAuth(res.accessToken, res.user.id, res.user.name, res.user.role);
-      router.push(res.user.role === 'ADMIN' ? '/admin' : '/chat');
+      // 체크가 그려지는 시간(0.1s 지연 + 0.4s)을 보여 준 뒤 이동한다.
+      setPhase('ok');
+      timerRef.current = setTimeout(
+        () => router.push(res.user.role === 'ADMIN' ? '/admin' : '/chat'),
+        650,
+      );
     } catch {
+      setPhase('idle');
       setServerError('이메일 또는 비밀번호가 올바르지 않습니다.');
+      shake();
     }
   };
+
+  const pwMessage = errors.password?.message ?? serverError;
 
   return (
     <div
@@ -84,12 +125,10 @@ export default function LoginPage() {
               color: 'var(--blue-25)',
             }}
           >
-            &ldquo;복지 정보는 흩어져 있고, 신청 조건은 늘 복잡합니다. 질문 한 번에 필요한
-            답만 받아보세요.&rdquo;
+            &ldquo;복지 정보는 흩어져 있고, 신청 조건은 늘 복잡합니다. 질문 한 번에 필요한 답만
+            받아보세요.&rdquo;
           </p>
-          <p
-            style={{ marginTop: 20, fontSize: 13, color: 'rgba(244, 238, 255,0.6)' }}
-          >
+          <p style={{ marginTop: 20, fontSize: 13, color: 'rgba(242, 248, 254, 0.6)' }}>
             welFareAI · AI 복지 컨시어지
           </p>
         </div>
@@ -105,140 +144,93 @@ export default function LoginPage() {
         }}
       >
         <div className="auth-form-width-responsive" style={{ width: '100%', maxWidth: 380 }}>
-          <h1 style={{ fontSize: 28, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
-            다시 오신 것을 환영합니다
-          </h1>
-          <p
-            style={{
-              fontSize: 14,
-              color: 'var(--text-secondary)',
-              marginTop: 8,
-              marginBottom: 32,
-            }}
-          >
-            계정으로 로그인하여 대화를 이어가세요.
-          </p>
+          <div className="ux u062" ref={rootRef}>
+            <form className="u062-pane" onSubmit={handleSubmit(onSubmit)} noValidate>
+              <h1>다시 오신 것을 환영합니다</h1>
+              <p>계정으로 로그인하여 대화를 이어가세요.</p>
 
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
-          >
-            <div>
-              <label className="label" htmlFor="login-email">
-                이메일
-              </label>
-              <input
-                id="login-email"
-                {...register('email')}
-                className="input"
-                type="email"
-                placeholder="you@example.com"
-                autoComplete="email"
-              />
-              {errors.email && (
-                <p style={{ marginTop: 6, fontSize: 12, color: 'var(--danger)' }}>
-                  {errors.email.message}
-                </p>
-              )}
-            </div>
+              <div className={`u062-f${errors.email ? ' bad' : ''}`}>
+                <label htmlFor="login-email">이메일</label>
+                <div className="u062-box">
+                  <input
+                    id="login-email"
+                    {...register('email')}
+                    type="email"
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    aria-describedby="login-email-err"
+                    aria-invalid={errors.email ? true : undefined}
+                  />
+                </div>
+                <div className="u062-err">
+                  <span id="login-email-err" role="alert">
+                    {errors.email?.message}
+                  </span>
+                </div>
+              </div>
 
-            <div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 6,
-                }}
+              <div className={`u062-f${pwMessage ? ' bad' : ''}`}>
+                <label htmlFor="login-pw">비밀번호</label>
+                <span className={`u062-caps${capsOn ? ' on' : ''}`} aria-live="polite">
+                  Caps Lock 켜짐
+                </span>
+                <div className="u062-box">
+                  <input
+                    id="login-pw"
+                    {...register('password', {
+                      onChange: () => setServerError(''),
+                    })}
+                    type={showPw ? 'text' : 'password'}
+                    placeholder="비밀번호 입력"
+                    autoComplete="current-password"
+                    aria-describedby="login-pw-err"
+                    aria-invalid={pwMessage ? true : undefined}
+                    onKeyUp={(e) => {
+                      if (e.getModifierState) setCapsOn(e.getModifierState('CapsLock'));
+                    }}
+                  />
+                  <button
+                    className="u062-eye"
+                    type="button"
+                    aria-pressed={showPw}
+                    aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 보기'}
+                    onClick={() => setShowPw((v) => !v)}
+                  >
+                    <svg viewBox="0 0 24 24">
+                      <g className="u062-lid">
+                        <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </g>
+                      <path className="u062-slash" d="M4 4l16 16" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="u062-err">
+                  <span id="login-pw-err" role="alert">
+                    {pwMessage}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                className={`u062-go${phase === 'idle' ? '' : ` ${phase}`}`}
+                type="submit"
+                aria-busy={phase === 'busy'}
+                aria-label={
+                  phase === 'busy' ? '확인하는 중' : phase === 'ok' ? '로그인 성공' : undefined
+                }
               >
-                <label className="label" htmlFor="login-pw" style={{ marginBottom: 0 }}>
-                  비밀번호
-                </label>
-              </div>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="login-pw"
-                  {...register('password')}
-                  className="input"
-                  type={showPw ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  style={{ paddingRight: 40 }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPw((v) => !v)}
-                  aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 표시'}
-                  style={{
-                    position: 'absolute',
-                    right: 8,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: 'var(--text-muted)',
-                    padding: 6,
-                    display: 'inline-flex',
-                  }}
-                >
-                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-              {errors.password && (
-                <p style={{ marginTop: 6, fontSize: 12, color: 'var(--danger)' }}>
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
+                <span>로그인</span>
+                <i aria-hidden="true" />
+                <svg viewBox="0 0 26 26" aria-hidden="true">
+                  <path d="M6 13.5l4.5 4.5L20 8.5" />
+                </svg>
+              </button>
+            </form>
+          </div>
 
-            {serverError && (
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  fontSize: 13,
-                  border: '1px solid rgba(192, 69, 90,0.18)',
-                }}
-              >
-                {serverError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="btn-primary"
-              style={{ padding: '12px 16px', marginTop: 4 }}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" /> 로그인 중...
-                </>
-              ) : (
-                '로그인'
-              )}
-            </button>
-          </form>
-
-          <p
-            style={{
-              fontSize: 14,
-              color: 'var(--text-secondary)',
-              textAlign: 'center',
-              marginTop: 28,
-              marginBottom: 0,
-            }}
-          >
-            계정이 없으신가요?{' '}
-            <Link
-              href="/register"
-              style={{ color: 'var(--accent)', fontWeight: 500, textDecoration: 'none' }}
-            >
-              무료 회원가입
-            </Link>
+          <p className="ux u062-foot">
+            계정이 없으신가요? <Link href="/register">무료 회원가입</Link>
           </p>
         </div>
       </div>

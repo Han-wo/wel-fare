@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ArrowRight, FileCheck, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
 import { BrandMark } from '../components/brand-mark';
+import { ScrollReveal } from '@/components/lucian/scroll-reveal';
 
 const SAMPLE_QUESTIONS = [
   '서울 청년이 지금 신청 가능한 월세 지원만 알려줘',
@@ -51,7 +52,7 @@ export default function LandingPage() {
           justifyContent: 'space-between',
           padding: '20px 48px',
           borderBottom: '1px solid var(--border)',
-          background: 'rgba(244, 238, 255, 0.85)',
+          background: 'rgba(242, 248, 254, 0.85)',
           backdropFilter: 'blur(12px)',
           WebkitBackdropFilter: 'blur(12px)',
           position: 'sticky',
@@ -65,7 +66,10 @@ export default function LandingPage() {
             welFareAI
           </div>
         </Link>
-        <nav className="landing-nav-responsive" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <nav
+          className="landing-nav-responsive"
+          style={{ display: 'flex', gap: 4, alignItems: 'center' }}
+        >
           <a className="btn-ghost" href="#features">
             소개
           </a>
@@ -221,243 +225,261 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <section id="features" style={{ marginTop: 112 }}>
-          <h2
-            style={{
-              fontSize: 28,
-              fontWeight: 600,
-              letterSpacing: '-0.02em',
-              margin: '0 0 24px',
-              color: 'var(--text-primary)',
-            }}
-          >
-            이런 기준으로 안내합니다
-          </h2>
-          <div
-            className="landing-features-grid"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              gap: 16,
-            }}
-          >
+        <ScrollReveal className="ux">
+          <section id="features" style={{ marginTop: 112 }}>
+            <div className="u251-hd" data-rv>
+              <h2
+                style={{
+                  fontSize: 28,
+                  fontWeight: 600,
+                  letterSpacing: '-0.02em',
+                  margin: '0 0 24px',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                이런 기준으로 안내합니다
+              </h2>
+            </div>
             <div
-              className="landing-feature-wide"
+              className="landing-features-grid"
               style={{
-                gridColumn: '1 / -1',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 24,
-                padding: '28px 24px',
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                background: 'var(--accent-soft)',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, 1fr)',
+                gap: 16,
               }}
             >
               <div
+                className="landing-feature-wide u251-cd"
+                data-rv
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 8,
-                  background: 'var(--bg-surface)',
-                  color: 'var(--accent)',
-                  display: 'inline-flex',
+                  ['--d' as string]: '0s',
+                  gridColumn: '1 / -1',
+                  display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
+                  gap: 24,
+                  padding: '28px 24px',
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--accent-soft)',
                 }}
               >
-                <ShieldCheck size={20} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <h3
+                <div
+                  className="u251-ic"
                   style={{
-                    fontSize: 17,
-                    fontWeight: 600,
-                    margin: 0,
-                    letterSpacing: '-0.01em',
-                    color: 'var(--accent-text)',
+                    width: 40,
+                    height: 40,
+                    borderRadius: 8,
+                    background: 'var(--bg-surface)',
+                    color: 'var(--accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
                   }}
                 >
-                  공식 출처만 안내합니다
+                  <ShieldCheck size={20} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h3
+                    style={{
+                      fontSize: 17,
+                      fontWeight: 600,
+                      margin: 0,
+                      letterSpacing: '-0.01em',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    공식 출처만 안내합니다
+                  </h3>
+                  <p
+                    style={{
+                      fontSize: 14,
+                      lineHeight: 1.6,
+                      color: 'var(--text-secondary)',
+                      marginTop: 6,
+                      marginBottom: 0,
+                    }}
+                  >
+                    출처가 확인되지 않은 제도는 답변에서 제외합니다.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {OFFICIAL_SOURCES.map((src) => (
+                    <span
+                      key={src}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border)',
+                        fontSize: 12,
+                        fontWeight: 500,
+                        color: 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {src}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className="u251-cd"
+                data-rv
+                style={{
+                  ['--d' as string]: '0s',
+                  padding: 24,
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--bg-surface)',
+                }}
+              >
+                <div
+                  className="u251-ic"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 16,
+                  }}
+                >
+                  <UserCheck size={16} />
+                </div>
+                <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0, letterSpacing: '-0.01em' }}>
+                  내 조건 기준
                 </h3>
                 <p
                   style={{
                     fontSize: 14,
                     lineHeight: 1.6,
                     color: 'var(--text-secondary)',
-                    marginTop: 6,
+                    marginTop: 8,
                     marginBottom: 0,
                   }}
                 >
-                  출처가 확인되지 않은 제도는 답변에서 제외합니다.
+                  거주 지역, 가구 형태, 소득 수준 등을 반영해 실제 받을 수 있는 지원만 필터링합니다.
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {OFFICIAL_SOURCES.map((src) => (
-                  <span
-                    key={src}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 999,
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border)',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      color: 'var(--text-secondary)',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {src}
-                  </span>
-                ))}
-              </div>
-            </div>
 
-            <div
-              style={{
-                padding: 24,
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-              }}
-            >
               <div
+                className="u251-cd"
+                data-rv
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: 16,
+                  ['--d' as string]: '0.09s',
+                  padding: 24,
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--bg-surface)',
                 }}
               >
-                <UserCheck size={16} />
-              </div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0, letterSpacing: '-0.01em' }}>
-                내 조건 기준
-              </h3>
-              <p
-                style={{
-                  fontSize: 14,
-                  lineHeight: 1.6,
-                  color: 'var(--text-secondary)',
-                  marginTop: 8,
-                  marginBottom: 0,
-                }}
-              >
-                거주 지역, 가구 형태, 소득 수준 등을 반영해 실제 받을 수 있는 지원만
-                필터링합니다.
-              </p>
-            </div>
-
-            <div
-              style={{
-                padding: 24,
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                background: 'var(--bg-surface)',
-              }}
-            >
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: 16,
-                }}
-              >
-                <FileCheck size={16} />
-              </div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0, letterSpacing: '-0.01em' }}>
-                신청 경로까지
-              </h3>
-              <p
-                style={{
-                  fontSize: 14,
-                  lineHeight: 1.6,
-                  color: 'var(--text-secondary)',
-                  marginTop: 8,
-                  marginBottom: 0,
-                }}
-              >
-                대상 조건, 마감 여부, 공식 신청 링크를 한 번에 정리해 드립니다.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <section id="how" style={{ marginTop: 112, paddingBottom: 96 }}>
-          <h2
-            style={{
-              fontSize: 28,
-              fontWeight: 600,
-              letterSpacing: '-0.02em',
-              margin: '0 0 8px',
-              color: 'var(--text-primary)',
-            }}
-          >
-            질문에서 신청까지, 세 단계
-          </h2>
-          <p
-            style={{
-              fontSize: 15,
-              lineHeight: 1.6,
-              color: 'var(--text-secondary)',
-              margin: '0 0 12px',
-              maxWidth: 560,
-            }}
-          >
-            회원가입 시 입력한 조건은 모든 답변에 자동으로 반영됩니다.
-          </p>
-          <div>
-            {HOW_STEPS.map((step) => (
-              <div
-                key={step.title}
-                className="landing-how-row"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '220px 1fr',
-                  gap: 24,
-                  padding: '28px 0',
-                  borderTop: '1px solid var(--border)',
-                  alignItems: 'baseline',
-                }}
-              >
-                <h3
+                <div
+                  className="u251-ic"
                   style={{
-                    fontSize: 20,
-                    fontWeight: 600,
-                    letterSpacing: '-0.02em',
-                    margin: 0,
-                    color: 'var(--text-primary)',
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 16,
                   }}
                 >
-                  {step.title}
+                  <FileCheck size={16} />
+                </div>
+                <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0, letterSpacing: '-0.01em' }}>
+                  신청 경로까지
                 </h3>
                 <p
                   style={{
-                    fontSize: 15,
-                    lineHeight: 1.65,
+                    fontSize: 14,
+                    lineHeight: 1.6,
                     color: 'var(--text-secondary)',
-                    margin: 0,
-                    maxWidth: 560,
+                    marginTop: 8,
+                    marginBottom: 0,
                   }}
                 >
-                  {step.body}
+                  대상 조건, 마감 여부, 공식 신청 링크를 한 번에 정리해 드립니다.
                 </p>
               </div>
-            ))}
-          </div>
-        </section>
+            </div>
+          </section>
+
+          <section id="how" style={{ marginTop: 112, paddingBottom: 96 }}>
+            <div className="u251-hd" data-rv>
+              <h2
+                style={{
+                  fontSize: 28,
+                  fontWeight: 600,
+                  letterSpacing: '-0.02em',
+                  margin: '0 0 8px',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                질문에서 신청까지, 세 단계
+              </h2>
+            </div>
+            <p
+              style={{
+                fontSize: 15,
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+                margin: '0 0 12px',
+                maxWidth: 560,
+              }}
+            >
+              회원가입 시 입력한 조건은 모든 답변에 자동으로 반영됩니다.
+            </p>
+            <div>
+              {HOW_STEPS.map((step, i) => (
+                <div
+                  key={step.title}
+                  className="landing-how-row u251-cd"
+                  data-rv
+                  style={{
+                    ['--d' as string]: `${i * 0.09}s`,
+                    display: 'grid',
+                    gridTemplateColumns: '220px 1fr',
+                    gap: 24,
+                    padding: '28px 0',
+                    borderTop: '1px solid var(--border)',
+                    alignItems: 'baseline',
+                  }}
+                >
+                  <h3
+                    style={{
+                      fontSize: 20,
+                      fontWeight: 600,
+                      letterSpacing: '-0.02em',
+                      margin: 0,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {step.title}
+                  </h3>
+                  <p
+                    style={{
+                      fontSize: 15,
+                      lineHeight: 1.65,
+                      color: 'var(--text-secondary)',
+                      margin: 0,
+                      maxWidth: 560,
+                    }}
+                  >
+                    {step.body}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </ScrollReveal>
       </main>
 
       <footer style={{ borderTop: '1px solid var(--border)', background: 'var(--bg-subtle)' }}>
@@ -487,8 +509,8 @@ export default function LandingPage() {
                 marginBottom: 0,
               }}
             >
-              welFareAI는 정부24, 복지로, 지자체 공식 사이트에 공개된 정보를 기반으로
-              안내합니다. 최종 신청 조건과 일정은 각 기관의 공고를 확인하세요.
+              welFareAI는 정부24, 복지로, 지자체 공식 사이트에 공개된 정보를 기반으로 안내합니다.
+              최종 신청 조건과 일정은 각 기관의 공고를 확인하세요.
             </p>
           </div>
           <nav style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>

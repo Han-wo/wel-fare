@@ -1,0 +1,190 @@
+/* Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092 */
+
+/* 원본은 340×480 카드 안에서 검색창·필터 칩·결과 그리드·빈 상태를 모두
+ * 들고 있다. 우리 정책 목록은 그 바깥 것들을 이미 갖고 있어서, 여기서는
+ * 빈 상태(.u092-none) 한 덩어리만 가져왔다 — 훑는 돋보기, 제목·설명,
+ * "빼면 N개" 제안 버튼. 크기·반경·애니메이션 시간·지연은 원본 그대로.
+ *
+ * 가져오지 않은 것: 검색창과 필터 칩 줄(화면에 이미 있다), 맞춤법 제안
+ * (한국어 오타 사전이 없으면 '런닝→러닝' 같은 규칙을 흉내만 내게 된다),
+ * 결과 그리드(정책 카드가 대신한다). */
+
+.u092-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 4px;
+}
+
+/* 빈 선반을 이리저리 훑는 돋보기. */
+.u092-art {
+  width: 150px;
+  height: 92px;
+}
+.u092-art svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.u092-shelf {
+  stroke: var(--ux-line-2);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 9;
+}
+.u092-lens {
+  animation: u092-scan 3.6s ease-in-out infinite;
+}
+@keyframes u092-scan {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0);
+  }
+  25% {
+    transform: translate(46px, 10px) rotate(8deg);
+  }
+  50% {
+    transform: translate(78px, -4px) rotate(-4deg);
+  }
+  75% {
+    transform: translate(30px, -8px) rotate(-10deg);
+  }
+}
+.u092-lens circle {
+  fill: color-mix(in srgb, var(--ux-accent) 12%, transparent);
+  stroke: var(--ux-ink);
+  stroke-width: 5;
+}
+.u092-lens path {
+  stroke: var(--ux-ink);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.u092-lens .gl {
+  fill: none;
+  stroke: #fff;
+  stroke-opacity: 0.7;
+  stroke-width: 3;
+}
+
+.u092-nt {
+  margin: 10px 0 0;
+  font-size: 16.5px;
+  font-weight: 850;
+  letter-spacing: -0.035em;
+}
+.u092-ns {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ux-ink-3);
+}
+
+/* 제안 버튼 — 차례로 떠오른다. */
+.u092-sgs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 360px;
+  margin-top: 14px;
+}
+.u092-sg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ux-surface-2);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ux-ink-2);
+  text-align: left;
+  animation: u092-up 0.45s var(--ux-spring) backwards;
+  animation-delay: calc(var(--i) * 80ms + 0.1s);
+  transition:
+    background-color 0.2s,
+    transform 0.3s var(--ux-spring);
+}
+@keyframes u092-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+}
+.u092-sg:hover {
+  background: var(--ux-surface-3);
+  color: var(--ux-ink);
+}
+.u092-sg:active {
+  transform: scale(0.97);
+}
+.u092-sg:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+/* 빼려는 필터 이름에 취소선 — 무엇이 빠지는지 한눈에. */
+.u092-sg s {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  background: var(--ux-surface);
+  box-shadow: inset 0 0 0 1px var(--ux-line-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--ux-danger);
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--ux-ink);
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.u092-sg span {
+  flex: 1;
+}
+.u092-sg b {
+  color: var(--ux-accent);
+}
+.u092-sg svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.3s var(--ux-spring);
+}
+.u092-sg:hover svg {
+  transform: translateX(3px);
+}
+
+/* 제안이 없을 때는 알약 모양으로 나란히. */
+.u092-sgs.pop {
+  flex-direction: row;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.u092-sgs.pop .u092-sg {
+  width: auto;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u092-lens {
+    animation: none;
+  }
+  .u092-sg {
+    animation: none;
+  }
+}
