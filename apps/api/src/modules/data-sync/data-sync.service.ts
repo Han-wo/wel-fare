@@ -24,6 +24,7 @@ const SYNC_SEEDS = [
   { key: 'rental-housing', name: '공공임대주택 단지', script: 'rental-housing.seed.ts' },
   { key: 'facility', name: '사회복지시설', script: 'welfare-facility.seed.ts' },
   { key: 'housing-announcement', name: '공공주택 모집공고', script: 'housing-announcement.seed.ts' },
+  { key: 'lh-notice', name: 'LH 분양임대공고', script: 'lh-notice.seed.ts' },
   { key: 'applyhome', name: '청약홈 분양정보', script: 'applyhome.seed.ts' },
   { key: 'applyhome-cmpet', name: '청약 경쟁률', script: 'applyhome-cmpet.seed.ts' },
   { key: 'applyhome-stat', name: '청약 통계', script: 'applyhome-stat.seed.ts' },
