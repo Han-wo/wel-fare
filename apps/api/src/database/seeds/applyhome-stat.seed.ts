@@ -14,6 +14,7 @@
 import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
 import { getRequiredEnv } from '../../common/env.util';
@@ -356,10 +357,9 @@ async function main() {
     }
   }
 
-  if (groups.length === 0) {
-    console.log('  수집된 통계 데이터 없음');
-    return;
-  }
+  // 6개 엔드포인트 전부 0건이면 상류가 막힌 것이다. 조용히 return하면
+  // data_sync_logs에 SUCCESS가 남는다 — seed-guard.util.ts 참고.
+  assertCollected('청약 통계', groups.length);
 
   const prepared: PreparedStatGroup[] = groups.map((group) => {
     const policyId = `stat_${group.id}`;

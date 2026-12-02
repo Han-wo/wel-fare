@@ -17,6 +17,7 @@ import * as fs from 'node:fs';
 import { embedDocuments } from '../../common/embedding';
 import { expandToChunkPoints, type ChunkPoint } from './chunk-points.util';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { QdrantClient } from '@qdrant/js-client-rest';
@@ -232,6 +233,7 @@ async function main() {
     .map((name) => path.join(DOCS_DIR, name));
   const docs = files.map(parseFrontmatterDoc);
   console.log(`   총 ${docs.length}개 정적 문서`);
+  assertCollected('정적 제도 문서', docs.length, `${DOCS_DIR} 경로에 .md 파일이 있는지 확인하세요.`);
 
   const prepared = prepareDocs(docs);
   const plan = await buildIncrementalSyncPlan({

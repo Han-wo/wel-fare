@@ -10,6 +10,7 @@
 import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
@@ -317,6 +318,7 @@ async function main() {
     allRecords.push(...records);
   }
   console.log(`총 ${allRecords.length}건 수집 완료`);
+  assertCollected('청약 경쟁률 레코드', allRecords.length);
 
   const summaryMap = aggregate(allRecords);
   const summaries = [...summaryMap.values()];

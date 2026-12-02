@@ -13,6 +13,7 @@
 import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
@@ -335,6 +336,7 @@ async function main() {
   console.log(`   APT: ${aptItems.length}건, 오피스텔/도시형: ${urbtyItems.length}건, 잔여세대: ${remndrItems.length}건, 공공지원민간임대: ${pblPvtItems.length}건, 임의공급: ${optItems.length}건`);
   const allItems = [...aptItems, ...urbtyItems, ...remndrItems, ...pblPvtItems, ...optItems];
   console.log(`   총 ${allItems.length}건 처리 시작`);
+  assertCollected('청약홈 분양정보', allItems.length);
 
   const prepared = prepareApplyhomeItems(allItems);
   const plan = await buildIncrementalSyncPlan({

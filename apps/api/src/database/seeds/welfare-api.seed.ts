@@ -17,6 +17,7 @@ import {
   pickStoredDetail,
 } from './detail-cache.util';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import * as xml2js from 'xml2js';
 import { QdrantClient } from '@qdrant/js-client-rest';
@@ -444,6 +445,7 @@ async function main() {
     process.stdout.write(`   페이지 ${page}/${totalPages}\r`);
   }
   console.log(`\n✅ 목록 수집 완료: ${allItems.length}개`);
+  assertCollected('중앙부처 복지서비스 목록', allItems.length);
 
   // 2. 상세 정보 수집 + 임베딩 + 저장 (배치)
   // 이미 상세를 확보한 항목은 네트워크를 타지 않는다(일일 한도 보호).
@@ -469,6 +471,8 @@ async function main() {
       client: qdrant,
       collectionName: COLLECTION,
       preparedItems: prepared,
+      // 배치 루프 — 전체 0건은 위 assertCollected가 이미 막았다
+      allowEmpty: true,
       driver: neo4jDriver,
       graphLabel: 'Policy',
     });

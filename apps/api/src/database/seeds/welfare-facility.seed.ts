@@ -7,6 +7,7 @@ import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
 import { FACILITY_COLLECTION } from '../../common/qdrant-collections';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent'; // axios keepAlive 글로벌 적용
 import * as xml2js from 'xml2js';
 import { QdrantClient } from '@qdrant/js-client-rest';
@@ -231,6 +232,7 @@ async function main() {
     process.stdout.write(`   수집 중: ${Math.min(p + FETCH_CONCURRENCY - 1, totalPages)}/${totalPages} 페이지\r`);
   }
   console.log(`\n✅ 운영중 시설 수집 완료: ${allItems.length}개`);
+  assertCollected('운영중 사회복지시설', allItems.length);
 
   const prepared = prepareFacilities(allItems);
   const plan = await buildIncrementalSyncPlan({

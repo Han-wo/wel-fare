@@ -20,6 +20,7 @@
 import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import './http-agent';
 import { QdrantClient } from '@qdrant/js-client-rest';
 import neo4j from 'neo4j-driver';
@@ -355,6 +356,7 @@ async function main() {
   ]);
   const allServices = mergeAndMap(listRows, detailRows);
   console.log(`   총 ${allServices.length}개 공공서비스 (상세 조인 ${detailRows.length}건)`);
+  assertCollected('보조금24 공공서비스', allServices.length);
 
   // 복지로 계열과 정책명이 겹치면 스킵 — 같은 정책이 검색에 두 번 노출되는 것 방지.
   const services = allServices.filter(
@@ -375,6 +377,8 @@ async function main() {
       client: qdrant,
       collectionName: COLLECTION,
       preparedItems: prepared,
+      // 배치 루프 — 전체 0건은 위 assertCollected가 이미 막았다
+      allowEmpty: true,
       driver: neo4jDriver,
       graphLabel: 'Policy',
     });

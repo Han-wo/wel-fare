@@ -170,6 +170,11 @@ export async function buildIncrementalSyncPlan<
   graphLabel?: string;
   graphIdProperty?: string;
   graphHashProperty?: string;
+  /**
+   * 빈 preparedItems를 허용한다. 배치 루프 안에서 호출하는 시더만 켠다 —
+   * 그런 시더는 수집 직후 assertCollected로 따로 막는다. seed-guard.util.ts 참고.
+   */
+  allowEmpty?: boolean;
 }): Promise<IncrementalSyncPlan<TPrepared>> {
   const {
     client,
@@ -179,7 +184,17 @@ export async function buildIncrementalSyncPlan<
     graphLabel,
     graphIdProperty = 'id',
     graphHashProperty = 'syncHash',
+    allowEmpty = false,
   } = params;
+
+  // 0건 계획은 "바뀐 게 없다"와 구분되지 않는다. 호출부의 0건 가드를 빼먹은
+  // 시더가 조용히 SUCCESS로 끝나는 것을 여기서 막는다 — seed-guard.util.ts 참고.
+  if (!allowEmpty && preparedItems.length === 0) {
+    throw new Error(
+      `${collectionName}: 적재할 항목이 0건입니다 — 상류 수집 실패로 보고 중단합니다. ` +
+        '정상적으로 0건일 수 있는 호출이면 allowEmpty: true를 넘기세요.',
+    );
+  }
 
   const vectorHashes = await fetchExistingQdrantSyncHashes(
     client,

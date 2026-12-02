@@ -13,6 +13,7 @@ import {
   pickStoredDetail,
 } from './detail-cache.util';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as xml2js from 'xml2js';
@@ -448,6 +449,7 @@ async function main() {
     await sleep(120);
   }
   console.log(`\n✅ 목록 수집 완료: ${allItems.length}개`);
+  assertCollected('지자체 복지서비스 목록', allItems.length);
 
   // 이미 상세를 확보한 항목은 네트워크를 타지 않는다(일일 한도 보호).
   const storedRawData = await loadStoredRawData('local_bokjiro');
@@ -471,6 +473,8 @@ async function main() {
       client: qdrant,
       collectionName: COLLECTION,
       preparedItems: prepared,
+      // 배치 루프 — 전체 0건은 위 assertCollected가 이미 막았다
+      allowEmpty: true,
       driver: neo4jDriver,
       graphLabel: 'Policy',
     });

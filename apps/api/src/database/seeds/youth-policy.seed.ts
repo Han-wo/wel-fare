@@ -14,6 +14,7 @@ import {
   type ChunkPoint,
 } from './chunk-points.util';
 import { recordSeedRun } from './sync-log.util';
+import { assertCollected } from './seed-guard.util';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import { QdrantClient } from '@qdrant/js-client-rest';
@@ -506,6 +507,7 @@ async function main() {
     await sleep(150); // 서버 부하 방지
   }
   console.log(`\n✅ 목록 수집 완료: ${allPolicies.length}개`);
+  assertCollected('청년정책 목록', allPolicies.length);
 
   const prepared = preparePolicies(allPolicies);
   const plan = await buildIncrementalSyncPlan({
