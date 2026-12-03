@@ -316,13 +316,18 @@ export class VectorRetrievalService {
 
   async searchRentalSupportVectors(question: string, traceId?: string) {
     const normalizedQuestion = normalizeCacheText(question);
-    const { value, hit } = await this.ragCache.getOrLoad<ReturnType<typeof toRetrievalItem>[]>({
-      namespace: 'vector:rental-support',
-      keyParts: [normalizedQuestion],
-      ttlSeconds: FAST_MOVING_CACHE_TTL_SECONDS,
-      dataVersionScope: 'rental_support',
-      loader: async () => {
-        try {
+    // try/catch는 캐시 **밖**에 둔다. loader 안에서 오류를 삼켜 []를 돌려주면
+    // getOrLoad가 그 빈 배열을 TTL(300초)만큼 캐시에 써버린다. 일시적인 Qdrant·
+    // 임베딩 오류 한 번이 "주거 지원" 질문에 5분간 "해당 지원 없음"을 고정시키고,
+    // 그 사이에는 Qdrant를 다시 보지도 않는다. loader가 던지면 writeJson이
+    // 건너뛰어져 아무것도 캐시되지 않고, 다음 요청이 정상적으로 재시도한다.
+    try {
+      const { value, hit } = await this.ragCache.getOrLoad<ReturnType<typeof toRetrievalItem>[]>({
+        namespace: 'vector:rental-support',
+        keyParts: [normalizedQuestion],
+        ttlSeconds: FAST_MOVING_CACHE_TTL_SECONDS,
+        dataVersionScope: 'rental_support',
+        loader: async () => {
           // 기존 소스별 2회 dense 검색(lh 5 + bokjiro 4)을 소스 통합 하이브리드
           // 1회로 합친다. 소스 배분은 리랭커가 관련성으로 정렬하며 자연히 정해진다.
           const candidates = await this.hybridSearch({
@@ -347,15 +352,17 @@ export class VectorRetrievalService {
           return merged.map((result, index) =>
             toRetrievalItem(result.payload ?? {}, result.score, index),
           );
-        } catch (error) {
-          this.logger.error('임대지원 Qdrant 조회 오류:', error);
-          return [];
-        }
-      },
-    });
+        },
+      });
 
-    this.traceCacheDecision(traceId, '주거 지원 벡터 검색', hit, 'vector:rental-support');
-    return value;
+      this.traceCacheDecision(traceId, '주거 지원 벡터 검색', hit, 'vector:rental-support');
+      return value;
+    } catch (error) {
+      // 이번 요청만 빈 결과로 넘긴다 — 캐시에는 남지 않는다.
+      this.logger.error('임대지원 Qdrant 조회 오류:', error);
+      this.traceRetrievalError(traceId, '주거 지원 벡터 검색', error);
+      return [];
+    }
   }
 
   async searchWelfareFacilities(
@@ -623,6 +630,24 @@ export class VectorRetrievalService {
     });
 
     return value;
+  }
+
+  /**
+   * 검색 실패를 트레이스에 남긴다.
+   *
+   * 로그만 남기면 /admin/traces에서는 "결과 0건"으로만 보여서, 정말 데이터가
+   * 없는 것과 상류가 터진 것이 구분되지 않는다. 사용자에게는 "해당 지원이
+   * 없습니다"가 똑같이 나가므로, 사후에 구분할 수 있는 흔적이 남아야 한다.
+   */
+  private traceRetrievalError(traceId: string | undefined, title: string, error: unknown) {
+    if (!traceId) return;
+
+    this.traceFacade.addEvent(traceId, {
+      type: 'error',
+      title: `${title} 실패`,
+      detail: `검색이 실패해 빈 결과로 진행합니다: ${(error as Error)?.message ?? String(error)}`,
+      payload: { recovered: true, emptyResult: true },
+    });
   }
 
   private traceCacheDecision(
