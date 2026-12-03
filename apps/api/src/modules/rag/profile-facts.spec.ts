@@ -41,14 +41,49 @@ describe('parseSupplementFacts', () => {
 });
 
 describe('formatHitlFactsLine', () => {
-  it('사실이 있으면 컨텍스트 한 줄을 만든다', () => {
+  it('프로필에 없는 항목만 컨텍스트 한 줄로 만든다', () => {
     const profile = { hitlFacts: { region: '서울', age: '30대' } } as unknown as ProfileWithFacts;
-    expect(formatHitlFactsLine(profile)).toBe('- 이전 대화에서 확인한 정보: 지역 서울 · 나이대 30대');
+    expect(formatHitlFactsLine(profile)).toBe(
+      '- 이전 대화에서 확인한 정보(프로필에 없는 항목): 지역 서울 · 나이대 30대',
+    );
   });
 
   it('사실이 없으면 null', () => {
     expect(formatHitlFactsLine(null)).toBeNull();
     expect(formatHitlFactsLine({} as UserProfile)).toBeNull();
+  });
+
+  // 실측 버그: 5주 전 '서울형' 사실이 프로필 '경기도'(sidoCode 41)와 함께
+  // 프롬프트에 들어가, 답변 첫 문단이 두 값의 충돌 해명으로 시작했다.
+  it('프로필에 값이 있는 필드는 가린다 — 충돌을 LLM에 떠넘기지 않는다', () => {
+    const profile = {
+      sidoCode: '41',
+      incomeBracket: 80,
+      hitlFacts: { region: '서울형', income: '저소득' },
+    } as unknown as ProfileWithFacts;
+    expect(formatHitlFactsLine(profile)).toBeNull();
+  });
+
+  it('프로필이 채운 필드만 가리고 나머지는 남긴다', () => {
+    const profile = {
+      sidoCode: '41',
+      hitlFacts: { region: '서울형', age: '20대' },
+    } as unknown as ProfileWithFacts;
+    expect(formatHitlFactsLine(profile)).toBe(
+      '- 이전 대화에서 확인한 정보(프로필에 없는 항목): 나이대 20대',
+    );
+  });
+
+  // housing은 스키마 기본값 false와 사용자가 고른 false를 구분할 수 없어
+  // 의도적으로 가리지 않는다.
+  it('주거는 프로필에 isHomeowner가 있어도 남긴다', () => {
+    const profile = {
+      isHomeowner: false,
+      hitlFacts: { housing: '자가' },
+    } as unknown as ProfileWithFacts;
+    expect(formatHitlFactsLine(profile)).toBe(
+      '- 이전 대화에서 확인한 정보(프로필에 없는 항목): 주거 자가',
+    );
   });
 });
 

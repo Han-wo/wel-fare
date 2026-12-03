@@ -71,10 +71,41 @@ export function getHitlFacts(profile: UserProfile | null): Record<string, string
   return (profile as ProfileWithFacts | null)?.hitlFacts ?? {};
 }
 
-// LLM 컨텍스트 메시지에 넣는 한 줄 요약. 사실이 없으면 null.
+/**
+ * 이 사실이 프로필의 빈칸을 메우는 용도인지 판정한다.
+ *
+ * 프로필에 값이 있는 필드는 컨텍스트 줄에서 제외한다. 두 값이 다르면 LLM이
+ * 어느 쪽을 써야 하는지 알 수 없고, 실제로 사용자에게 충돌을 설명하는 답변이
+ * 나갔다 — 5주 전 HITL 사실 '지역 서울형'이 프로필 '경기도'와 충돌해
+ * "내 조건에 맞는 복지 지원 추천해줘"의 답변 첫 문단이 그 해명으로 시작했다.
+ * 이 사실들의 목적은 프로필을 덮어쓰는 것이 아니라 비어 있는 칸을 메우는
+ * 것이다(모듈 상단 주석 참고).
+ *
+ * 재질문 판정(getClarificationRequest·eligibility-verdict)에서는 계속 전체
+ * 사실을 쓴다 — 거기서는 "이미 아는 정보"로 세는 게 맞다.
+ */
+function isProfileFieldFilled(profile: UserProfile | null, field: string): boolean {
+  if (!profile) return false;
+  switch (field) {
+    case 'region':
+      return Boolean(profile.sidoCode);
+    case 'age':
+      return Boolean(profile.birthDate);
+    case 'income':
+      return profile.incomeBracket !== null && profile.incomeBracket !== undefined;
+    // housing(isHomeowner)은 스키마 기본값 false와 사용자가 실제로 고른 false를
+    // 구분할 수 없다. 잘못 가리면 HITL로 받은 '자가'가 사라지므로 남겨둔다.
+    default:
+      return false;
+  }
+}
+
+// LLM 컨텍스트 메시지에 넣는 한 줄 요약. 넣을 사실이 없으면 null.
 export function formatHitlFactsLine(profile: UserProfile | null): string | null {
   const facts = getHitlFacts(profile);
-  const entries = Object.entries(facts);
+  const entries = Object.entries(facts).filter(
+    ([field]) => !isProfileFieldFilled(profile, field),
+  );
   if (entries.length === 0) return null;
 
   const labels: Record<string, string> = {
@@ -84,5 +115,5 @@ export function formatHitlFactsLine(profile: UserProfile | null): string | null 
     housing: '주거',
   };
   const parts = entries.map(([field, value]) => `${labels[field] ?? field} ${value}`);
-  return `- 이전 대화에서 확인한 정보: ${parts.join(' · ')}`;
+  return `- 이전 대화에서 확인한 정보(프로필에 없는 항목): ${parts.join(' · ')}`;
 }
