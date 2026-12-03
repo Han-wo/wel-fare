@@ -196,11 +196,7 @@ export class QueryAnalysisService {
 
     // pre-route 규칙이 도구를 확정한 질문은 SEARCH 확신 케이스다. "지금 신청
     // 가능한 청약"처럼 힌트 단어가 있어도 폴백에 보내지 않아 fast path를 지킨다.
-    const preRoute = this.resolveSearchPreRoute({
-      question,
-      userId: 'route-check',
-      traceId: 'route-check',
-    });
+    const preRoute = this.resolveSearchPreRoute({ question });
     if (preRoute || !this.routeFallback || !this.isRouteAmbiguous(question)) {
       return { ...regexDecision, tier: 'regex' };
     }
@@ -221,17 +217,19 @@ export class QueryAnalysisService {
     };
   }
 
-  resolveSearchPreRoute(input: {
-    question: string;
-    userId: string;
-    traceId: string;
-  }): PreRouteDecision | null {
+  /**
+   * userId·traceId는 args에 넣지 않는다. 둘 다 RunnableConfig.metadata로
+   * 전파되고, 도구가 거기서 직접 읽는다(rag.graph의 requireUserId/extractTraceId).
+   * 예전에는 LLM이 프롬프트에 적힌 userId를 args로 복사했는데, 실측 140건 중
+   * 6건에서 UUID 일부를 잘라먹어(bb6e- 누락 등) 프로필 조회가 조용히 null이 됐다.
+   */
+  resolveSearchPreRoute(input: { question: string }): PreRouteDecision | null {
     const q = input.question;
 
     if (CLEAR_DEADLINE.test(q)) {
       return {
         toolName: 'get_upcoming_deadlines',
-        args: { userId: input.userId, days_ahead: 14, traceId: input.traceId },
+        args: { days_ahead: 14 },
         detail: '정규식 규칙이 질문을 get_upcoming_deadlines로 바로 라우팅했습니다.',
       };
     }
@@ -242,36 +240,35 @@ export class QueryAnalysisService {
       const daysAhead = this.extractDaysAhead(q);
       return {
         toolName: 'get_upcoming_deadlines',
-        args: { userId: input.userId, days_ahead: daysAhead, traceId: input.traceId },
+        args: { days_ahead: daysAhead },
         detail: '정규식 규칙이 향후 청약 일정 질문을 get_upcoming_deadlines로 라우팅했습니다.',
       };
     }
     if (CLEAR_YOUTH.test(q) && !CLEAR_HOUSING_SUB.test(q)) {
       return {
         toolName: 'search_youth_policy',
-        // userId는 연령 조건 판정에 쓸 프로필을 끌어오기 위해 필요하다.
-        args: { question: q, userId: input.userId, traceId: input.traceId },
+        args: { question: q },
         detail: '정규식 규칙이 질문을 search_youth_policy로 바로 라우팅했습니다.',
       };
     }
     if (CLEAR_HOUSING_SUB.test(q) && !CLEAR_YOUTH.test(q)) {
       return {
         toolName: 'search_housing_subscription',
-        args: { question: q, userId: input.userId, traceId: input.traceId },
+        args: { question: q },
         detail: '정규식 규칙이 질문을 search_housing_subscription로 바로 라우팅했습니다.',
       };
     }
     if (CLEAR_RENTAL.test(q)) {
       return {
         toolName: 'search_rental_support',
-        args: { question: q, userId: input.userId, traceId: input.traceId },
+        args: { question: q },
         detail: '정규식 규칙이 질문을 search_rental_support로 바로 라우팅했습니다.',
       };
     }
     if (CLEAR_FACILITY.test(q)) {
       return {
         toolName: 'search_welfare_facility',
-        args: { question: q, facility_type: '', userId: input.userId, traceId: input.traceId },
+        args: { question: q, facility_type: '' },
         detail: '정규식 규칙이 질문을 search_welfare_facility로 바로 라우팅했습니다.',
       };
     }

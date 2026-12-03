@@ -25,8 +25,6 @@ export interface RoutingReport {
   results: RoutingCaseResult[];
 }
 
-const HARNESS_USER_ID = 'eval-user';
-const HARNESS_TRACE_ID = 'eval-trace';
 
 function evaluateCase(
   service: QueryAnalysisService,
@@ -36,11 +34,7 @@ function evaluateCase(
   const actualRoute = route.routeType;
   const routeOk = actualRoute === testCase.expectedRoute;
 
-  const preRoute = service.resolveSearchPreRoute({
-    question: testCase.question,
-    userId: HARNESS_USER_ID,
-    traceId: HARNESS_TRACE_ID,
-  });
+  const preRoute = service.resolveSearchPreRoute({ question: testCase.question });
   const actualPreRouteTool = preRoute?.toolName ?? null;
 
   // 사전 라우팅은 SEARCH 라우트에서만 의미가 있다. expectedPreRouteTool이

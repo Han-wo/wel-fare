@@ -7,13 +7,12 @@ describe('QueryAnalysisService', () => {
   it('routes deadline questions to the upcoming deadline tool', () => {
     const result = service.resolveSearchPreRoute({
       question: '지금 신청 가능한 청약 공고 보여줘',
-      userId: 'user-1',
-      traceId: 'trace-1',
     });
 
+    // userId는 args에 없다 — 도구가 RunnableConfig.metadata에서 직접 읽는다.
     expect(result).toEqual({
       toolName: 'get_upcoming_deadlines',
-      args: { userId: 'user-1', days_ahead: 14, traceId: 'trace-1' },
+      args: { days_ahead: 14 },
       detail: '정규식 규칙이 질문을 get_upcoming_deadlines로 바로 라우팅했습니다.',
     });
   });

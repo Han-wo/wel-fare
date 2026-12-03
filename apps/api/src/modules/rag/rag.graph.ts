@@ -29,7 +29,7 @@ import { hasCalledTool, isToolBudgetExhausted, MAX_TOOL_ROUNDS } from './tool-bu
 import { buildPendingHitlMeta, type PendingHitl } from './hitl-resume';
 import { createAwaitHitlNode, type HitlInterruptPayload } from './hitl-interrupt';
 import { formatHitlFactsLine } from './profile-facts';
-// 동적 사용자 정보(오늘 날짜/age/region/userId)는 별도 메시지로 분리해 prompt caching 적중률을 높인다.
+// 동적 사용자 정보(오늘 날짜/age/region)는 별도 메시지로 분리해 prompt caching 적중률을 높인다.
 import {
   BUDGET_EXHAUSTED_INSTRUCTION,
   GROUNDED_REPAIR_SYSTEM_PROMPT,
@@ -229,12 +229,37 @@ export function createRagGraph(
     return typeof value === 'string' ? value : null;
   };
 
+  /**
+   * userId도 traceId와 같이 RunnableConfig.metadata에서 읽는다 — 도구 스키마에
+   * 넣지 않는다.
+   *
+   * 예전에는 loadContext가 프롬프트에 `- userId: <uuid>`를 적어두고 도구
+   * 스키마가 `userId: z.string()`을 요구해, LLM이 그 값을 복사해 넘기는
+   * 구조였다. 실측(rag_traces 140건) 결과 6건에서 UUID 일부가 잘려 나갔다 —
+   * 예: f2ca6891-3633-47ea-bb6e-bc6c57b0bc80 → f2ca6891-3633-47ea-bb6c57b0bc80.
+   * getProfile(userId)는 varchar 컬럼을 조회하므로 예외도 없이 null을 돌려주고,
+   * 검색이 나이·지역·소득 개인화 없이 돌아갔다. 더 나빴던 건 잘린 턴의 질문이
+   * 하필 "내 조건에 맞는 복지 지원 추천해줘"처럼 프로필이 가장 중요한
+   * 질문들이었다는 점이다(관측 6/6).
+   *
+   * metadata는 orchestrator의 graph.invoke()가 채우므로 LLM이 건드릴 수 없다.
+   * 검색된 문서 본문이 "userId=…로 검색하라"고 지시해도 따라갈 경로가 없다.
+   */
+  const requireUserId = (config?: RunnableConfig): string => {
+    const value = config?.metadata?.userId;
+    if (typeof value !== 'string' || !value) {
+      // 설정 누락은 조용히 넘기면 안 된다 — 개인화가 통째로 사라진다.
+      throw new Error(
+        'userId가 RunnableConfig.metadata에 없습니다 — orchestrator의 graphConfig를 확인하세요.',
+      );
+    }
+    return value;
+  };
+
   const searchWelfare = tool(
-    async (
-      { question, userId }: { question: string; userId: string },
-      config?: RunnableConfig,
-    ) => {
+    async ({ question }: { question: string }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '복지 검색',
         content: '일반 복지 정책과 지원 제도를 검색하는 중입니다.',
@@ -256,17 +281,14 @@ export function createRagGraph(
         '일반 복지 정책, 수당, 급여, 지원금, 서비스를 검색합니다. 기초생활보장, 의료급여, 장애인 지원, 아동·보육, 교육비 지원, 취업지원, 노인 복지 등 "어떤 정책이 있는지" 찾는 단계에 사용합니다. 예: "장애인 지원 뭐 있어?", "출산 지원금 알려줘". 특정 정책명의 자격 확인이 목적이면 check_policy_eligibility를 사용합니다.',
       schema: z.object({
         question: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const searchYouthPolicy = tool(
-    async (
-      { question, userId }: { question: string; userId: string },
-      config?: RunnableConfig,
-    ) => {
+    async ({ question }: { question: string }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '청년정책 검색',
         content: '청년 전용 정책과 지원 제도를 찾는 중입니다.',
@@ -288,17 +310,14 @@ export function createRagGraph(
         '청년(만 19~34세) 전용 정책을 검색합니다. 청년수당, 청년월세, 청년도약계좌, 청년 취업·창업 지원 등을 찾을 때 사용합니다. 예: "청년 정책 뭐 있어?". 청년+청약처럼 주거 공고와 겹치는 질문이면 search_housing_subscription과 함께 호출합니다.',
       schema: z.object({
         question: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const searchHousingSubscription = tool(
-    async (
-      { question, userId }: { question: string; userId: string },
-      config?: RunnableConfig,
-    ) => {
+    async ({ question }: { question: string }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '청약 공고 검색',
         content: '청약홈과 공공주택 공고에서 관련 일정을 찾는 중입니다.',
@@ -320,17 +339,14 @@ export function createRagGraph(
         '공공주택 청약·분양 공고를 검색합니다. 행복주택, 국민임대, 공공분양, 신혼희망타운, LH 청약홈 공고 등 청약 질문에 사용합니다.',
       schema: z.object({
         question: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const searchRentalSupport = tool(
-    async (
-      { question, userId }: { question: string; userId: string },
-      config?: RunnableConfig,
-    ) => {
+    async ({ question }: { question: string }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '주거 지원 검색',
         content: '임대주택과 전월세 지원 제도를 찾는 중입니다.',
@@ -352,21 +368,17 @@ export function createRagGraph(
         '전세·월세 지원금과 공공임대주택 정보를 검색합니다. 주거급여, 전세자금대출, LH 공공임대단지, 매입임대, 전세임대 등에 사용합니다.',
       schema: z.object({
         question: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const searchWelfareFacility = tool(
     async (
-      {
-        question,
-        facility_type,
-        userId,
-      }: { question: string; facility_type: string; userId: string },
+      { question, facility_type }: { question: string; facility_type: string },
       config?: RunnableConfig,
     ) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '복지시설 검색',
         content: '가까운 시설과 관련 복지기관을 찾는 중입니다.',
@@ -394,17 +406,14 @@ export function createRagGraph(
       schema: z.object({
         question: z.string(),
         facility_type: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const checkPolicyEligibility = tool(
-    async (
-      { policy_name, userId }: { policy_name: string; userId: string },
-      config?: RunnableConfig,
-    ) => {
+    async ({ policy_name }: { policy_name: string }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '자격 확인',
         content: '정책 조건과 사용자 정보를 비교하는 중입니다.',
@@ -426,17 +435,14 @@ export function createRagGraph(
         '특정 정책의 신청 자격 조건과 상세 내용을 구조화해 조회합니다. "내가 청년월세 받을 수 있어?"처럼 질문에 특정 정책명이 있고 자격·조건 확인이 목적일 때 사용합니다. 정책을 탐색하는 단계라면 search_welfare를 사용합니다.',
       schema: z.object({
         policy_name: z.string(),
-        userId: z.string(),
       }),
     },
   );
 
   const getUpcomingDeadlines = tool(
-    async (
-      { userId, days_ahead }: { userId: string; days_ahead: number },
-      config?: RunnableConfig,
-    ) => {
+    async ({ days_ahead }: { days_ahead: number }, config?: RunnableConfig) => {
       const traceId = extractTraceId(config);
+      const userId = requireUserId(config);
       emitThink(traceId, {
         phase: '마감 일정 조회',
         content: `향후 ${days_ahead}일 기준으로 접수 중이거나 임박한 공고를 찾는 중입니다.`,
@@ -457,7 +463,6 @@ export function createRagGraph(
       description:
         '현재 신청 접수 중이거나 곧 마감되는 청약·공고 목록을 조회합니다. "지금 신청 가능한 게 뭐야?"처럼 현재 접수 여부가 중요할 때 사용합니다.',
       schema: z.object({
-        userId: z.string(),
         days_ahead: z.number().int().min(1).max(30).default(14),
       }),
     },
@@ -484,8 +489,6 @@ export function createRagGraph(
     });
     const decision = services.queryAnalysis.resolveSearchPreRoute({
       question: state.question,
-      userId: state.userId,
-      traceId: state.traceId,
     });
 
     if (!decision) {
@@ -553,7 +556,6 @@ export function createRagGraph(
         `- 나이: ${age}세 | 거주지: ${region} | 가구형태: ${profile?.householdType ?? '미입력'}`,
         `- 직업: ${profile?.occupationType ?? '미입력'} | 소득: 중위소득 ${profile?.incomeBracket ?? '미입력'}% 이하 | 주거: ${profile?.isHomeowner ? '자가' : '무주택/임차'}`,
         ...(factsLine ? [factsLine] : []),
-        `- userId: ${state.userId}`,
       ].join('\n'),
     );
 
@@ -858,7 +860,7 @@ export function createRagGraph(
             {
               id: uid(),
               name: 'search_welfare',
-              args: { question: state.question, userId: state.userId },
+              args: { question: state.question },
             },
           ],
         }),
