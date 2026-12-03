@@ -414,18 +414,22 @@ export class VectorRetrievalService {
 
   async searchSuggestionNames(profileText: string) {
     const normalizedProfileText = normalizeCacheText(profileText);
-    const { value } = await this.ragCache.getOrLoad<string[]>({
-      namespace: 'vector:suggestion-names',
-      keyParts: [normalizedProfileText],
-      ttlSeconds: RETRIEVAL_CACHE_TTL_SECONDS,
-      dataVersionScope: 'all',
-      loader: async () => {
-        const queryVector = await this.embedQueryCached(
-          normalizedProfileText,
-          'suggestion-names',
-        );
-        const qdrantResults = await this.qdrantClient
-          .search(this.collectionName, {
+    // searchRentalSupportVectors와 같은 이유로 try/catch를 캐시 밖에 둔다.
+    // 전에는 .catch(() => [])가 loader 안에 있어서, Qdrant 오류 한 번이 빈
+    // 추천 목록을 600초간 캐시에 박아놓았다. 로그조차 없어서 추천이 사라진
+    // 것을 알 방법이 없었다.
+    try {
+      const { value } = await this.ragCache.getOrLoad<string[]>({
+        namespace: 'vector:suggestion-names',
+        keyParts: [normalizedProfileText],
+        ttlSeconds: RETRIEVAL_CACHE_TTL_SECONDS,
+        dataVersionScope: 'all',
+        loader: async () => {
+          const queryVector = await this.embedQueryCached(
+            normalizedProfileText,
+            'suggestion-names',
+          );
+          const qdrantResults = await this.qdrantClient.search(this.collectionName, {
             vector: queryVector,
             limit: SUGGESTION_CANDIDATE_LIMIT,
             with_payload: true,
@@ -434,40 +438,45 @@ export class VectorRetrievalService {
               key: 'source',
               match: { value: source },
             })) },
-          })
-          .catch(() => []);
+          });
 
-        // 프로필 텍스트 한 벡터로만 뽑으면 결과가 한 주제(주거·장애인 등)에
-        // 쏠려 추천 6칸이 같은 분야로 덮인다. 유사도 순서를 지키되 대분류당
-        // 인원을 제한해, 코퍼스에 있는 다른 분야(문화·여가 등)가 노출되게 한다.
-        const perCategory = new Map<string, number>();
-        const names: string[] = [];
-        for (const result of qdrantResults) {
-          const payload = (result.payload ?? {}) as Record<string, unknown>;
-          const content = ((payload.content ?? payload.text) as string) ?? '';
-          const extracted = content.match(
-            /\[(?:정책명|서비스명|시설명|단지명|공고명)\]\s*(.+)/,
-          )?.[1];
-          const name = extracted ? extracted.trim().split('\n')[0].trim() : null;
-          if (!name || name.length >= 35 || names.includes(name)) continue;
+          // 프로필 텍스트 한 벡터로만 뽑으면 결과가 한 주제(주거·장애인 등)에
+          // 쏠려 추천 6칸이 같은 분야로 덮인다. 유사도 순서를 지키되 대분류당
+          // 인원을 제한해, 코퍼스에 있는 다른 분야(문화·여가 등)가 노출되게 한다.
+          const perCategory = new Map<string, number>();
+          const names: string[] = [];
+          for (const result of qdrantResults) {
+            const payload = (result.payload ?? {}) as Record<string, unknown>;
+            const content = ((payload.content ?? payload.text) as string) ?? '';
+            const extracted = content.match(
+              /\[(?:정책명|서비스명|시설명|단지명|공고명)\]\s*(.+)/,
+            )?.[1];
+            const name = extracted ? extracted.trim().split('\n')[0].trim() : null;
+            if (!name || name.length >= 35 || names.includes(name)) continue;
 
-          // category는 "신체건강,정신건강"처럼 복합값이라 대표(첫) 분류로 묶는다.
-          const category =
-            (typeof payload.category === 'string' ? payload.category : '')
-              .split(',')[0]
-              .trim() || '미분류';
-          const used = perCategory.get(category) ?? 0;
-          if (used >= SUGGESTION_PER_CATEGORY_CAP) continue;
+            // category는 "신체건강,정신건강"처럼 복합값이라 대표(첫) 분류로 묶는다.
+            const category =
+              (typeof payload.category === 'string' ? payload.category : '')
+                .split(',')[0]
+                .trim() || '미분류';
+            const used = perCategory.get(category) ?? 0;
+            if (used >= SUGGESTION_PER_CATEGORY_CAP) continue;
 
-          perCategory.set(category, used + 1);
-          names.push(name);
-        }
+            perCategory.set(category, used + 1);
+            names.push(name);
+          }
 
-        return names;
-      },
-    });
+          return names;
+        },
+      });
 
-    return value;
+      return value;
+    } catch (error) {
+      // 추천은 부가 기능이라 빈 목록으로 넘긴다 — 다만 캐시에는 남기지 않고
+      // 로그는 남긴다.
+      this.logger.error('추천 질문 Qdrant 조회 오류:', error);
+      return [];
+    }
   }
 
   /**
