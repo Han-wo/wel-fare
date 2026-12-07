@@ -61,6 +61,33 @@ function extractAmounts(answer: string): string[] {
 
 const digitsOnly = (value: string) => value.replace(/\D/g, '');
 
+/**
+ * 링크가 근거에 있는지 판정한다. 스킴과 끝 슬래시 차이는 같은 주소로 본다.
+ *
+ * 왜 — 상류가 홈페이지 주소를 줄 때 스킴을 붙일 때도 있고 안 붙일 때도 있다.
+ * 사회복지시설 API 실측: `https://www.pajusenior.or.kr`와 `www.nyjbrc.com`이
+ * 같은 컬렉션에 섞여 있다. 후자처럼 스킴 없이 저장된 주소는 LLM이 링크로
+ * 쓸 때 `http://`를 붙이는데, 그러면 순수 substring 비교가 빗나가 멀쩡한
+ * 공식 홈페이지에 "근거에서 확인되지 않았습니다" 경고가 붙었다(실측 6개 중 2개).
+ *
+ * 경고가 진짜 링크에도 붙기 시작하면 사용자는 경고를 무시하게 된다. 그게
+ * 환각 링크를 놓치는 것보다 위험하다.
+ *
+ * 스킴을 벗기는 건 '찾는 값'뿐이고 근거 본문은 그대로 둔다. 지어낸 주소는
+ * 어떤 형태로도 근거에 없으므로 여전히 걸린다.
+ */
+const SCHEME_RE = /^https?:\/\//i;
+
+function linkVariants(url: string): string[] {
+  const noScheme = url.replace(SCHEME_RE, '');
+  const trimmed = (value: string) => value.replace(/\/+$/, '');
+  return [...new Set([url, trimmed(url), noScheme, trimmed(noScheme)].filter(Boolean))];
+}
+
+function isLinkGrounded(url: string, haystack: string): boolean {
+  return linkVariants(url).some((variant) => haystack.includes(variant));
+}
+
 // 괄호 주석(전각 포함)을 떼고 공백을 정규화한다.
 const PAREN_RE = /[(（][^)）]*[)）]/g;
 
@@ -100,7 +127,7 @@ export function checkAnswerGrounding(
 
   const links: GroundingFinding[] = extractUrls(text).map((url) => ({
     claim: url,
-    grounded: haystack.includes(url),
+    grounded: isLinkGrounded(url, haystack),
   }));
 
   const policyNames: GroundingFinding[] = extractPolicyNames(text).map((name) => ({
