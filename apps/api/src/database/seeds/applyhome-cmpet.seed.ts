@@ -165,7 +165,13 @@ function buildContent(s: PblancSummary, houseName?: string): string {
   ];
   if (s.rank1Rate > 0) lines.push(`[1순위 해당지역 경쟁률] ${s.rank1Rate}:1`);
   if (s.supplyTypes.length > 0) lines.push(`[주택형] ${s.supplyTypes.slice(0, 5).join(', ')}`);
-  lines.push(`[신청링크] https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetailView.do?houseManageNo=${s.pblancNo}&pblancNo=${s.pblancNo}`);
+  // 예전에는 여기에 상세 페이지 딥링크를 조립해 [신청링크]로 넣었다.
+  //   .../ai/aia/selectAPTLttotPblancDetailView.do?houseManageNo=..&pblancNo=..
+  // 실측 HTTP 404다 — 그런 경로가 없다. 상류가 URL을 주는 applyhome.seed.ts는
+  // selectAPTRemndr... 경로를 쓰고(실측 200), 이 경로는 손으로 지어낸 것이다.
+  // 게다가 이 레코드는 경쟁률 통계라 신청할 대상 자체가 없다.
+  // 검증된 루트 주소만 조회처로 싣는다. seed-link-policy.spec.ts 참고.
+  lines.push(`[공고 조회] 청약홈 https://www.applyhome.co.kr 에서 공고번호 ${s.pblancNo}로 조회`);
   return lines.join('\n');
 }
 

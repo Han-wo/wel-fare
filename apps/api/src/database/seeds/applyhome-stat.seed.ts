@@ -10,6 +10,10 @@
  *  - getAPTApsPrzwnerStat   : 지역별 가점제 당첨자 정보 (AVRG/MED/TOP/LWET_SCORE)
  *
  * 실행: ts-node -r dotenv/config --transpile-only src/database/seeds/applyhome-stat.seed.ts
+ *
+ * ⚠️ 본문에 [신청링크]를 쓰지 않는다. 통계 레코드는 신청할 대상이 없는데,
+ * prompts.ts의 답변 형식이 [신청링크]를 "[바로 신청하기](URL)"로 렌더한다.
+ * 청약홈 루트 주소를 [자료출처]로만 싣는다 — seed-link-policy.spec.ts 참고.
  */
 import axios from 'axios';
 import { embedDocuments } from '../../common/embedding';
@@ -110,7 +114,7 @@ function buildReqstAreaContent(records: StatRecord[]): string {
     `[연령대별] 30대이하: ${total30.toLocaleString()}, 40대: ${total40.toLocaleString()}, 50대: ${total50.toLocaleString()}, 60대이상: ${total60.toLocaleString()}`,
     '[지역별 신청건수 상위 10]',
     ...topAreas.map(a => `  ${a.area}: ${a.total.toLocaleString()}건`),
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].join('\n');
 }
 
@@ -140,7 +144,7 @@ function buildReqstAgeContent(records: StatRecord[]): string {
     `  60대 이상: ${total60.toLocaleString()}건 (${pct(total60)}%)`,
     latest ? `[최근 제공연월] ${String(latest.STAT_DE ?? '')}` : '',
     latest ? `  30대이하: ${n(latest.AGE_30).toLocaleString()}, 40대: ${n(latest.AGE_40).toLocaleString()}, 50대: ${n(latest.AGE_50).toLocaleString()}, 60대이상: ${n(latest.AGE_60).toLocaleString()}` : '',
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].filter(Boolean).join('\n');
 }
 
@@ -175,7 +179,7 @@ function buildPrzwnerAreaContent(records: StatRecord[]): string {
     `[연령대별 당첨] 30대이하: ${total30.toLocaleString()}, 40대: ${total40.toLocaleString()}, 50대: ${total50.toLocaleString()}, 60대이상: ${total60.toLocaleString()}`,
     '[지역별 당첨건수 상위 10]',
     ...topAreas.map(a => `  ${a.area}: ${a.total.toLocaleString()}건`),
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].join('\n');
 }
 
@@ -197,7 +201,7 @@ function buildPrzwnerAgeContent(records: StatRecord[]): string {
     `  40대: ${total40.toLocaleString()}건 (${pct(total40)}%)`,
     `  50대: ${total50.toLocaleString()}건 (${pct(total50)}%)`,
     `  60대 이상: ${total60.toLocaleString()}건 (${pct(total60)}%)`,
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].join('\n');
 }
 
@@ -244,7 +248,7 @@ function buildCmpetAreaContent(records: StatRecord[]): string {
     `[특별공급] 공급 ${totSpSupply.toLocaleString()}세대, 신청 ${totSpReq.toLocaleString()}건, 평균경쟁률 ${spRate}:1`,
     '[지역별 일반공급 경쟁률 상위 10]',
     ...areaLines,
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].join('\n');
 }
 
@@ -286,7 +290,7 @@ function buildApsPrzwnerContent(records: StatRecord[]): string {
     '[지역별 평균 당첨가점 상위 10 (해당지역 기준)]',
     ...topAreaLines,
     '[참고] 가점 점수는 무주택기간, 부양가족수, 청약통장 가입기간으로 산정 (최대 84점)',
-    '[신청링크] https://www.applyhome.co.kr',
+    '[자료출처] https://www.applyhome.co.kr',
   ].filter(Boolean).join('\n');
 }
 

@@ -374,7 +374,19 @@ function buildPageContent(c: HousingComplex): string {
   parts.push(`[주소] ${c.rnAdres}`);
   parts.push(`[관리기관] ${c.insttNm}`);
   parts.push(`[세대수] ${c.hshldCo}세대`);
-  parts.push(`[신청링크] https://www.myhome.go.kr/hws/portal/hl/selectRentalHouseInfoList.do`);
+  // 예전에는 이 줄이
+  //   [신청링크] https://www.myhome.go.kr/hws/portal/hl/selectRentalHouseInfoList.do
+  // 였다. 실측 HTTP 404 — 그런 경로가 없다. 코퍼스 28,525건이 전부 죽은
+  // 주소를 달고 있었고, 근거 문서에 박힌 링크라 answer-grounding의 링크
+  // 캐비엇도 통과해 "바로 신청하기"로 렌더됐다.
+  //
+  // 게다가 이 레코드는 임대주택 '단지' 정보다. 단지별 신청 페이지는 없고,
+  // 신청은 입주자모집공고가 나올 때 한다. 마이홈포털에서 실제로 살아 있는
+  // 모집공고 조회 페이지(실측 200)를 그 이름으로 싣는다.
+  // seed-link-policy.spec.ts 참고.
+  parts.push(
+    `[입주자모집공고 조회] https://www.myhome.go.kr/hws/portal/sch/selectRsdtRcritNtcView.do`,
+  );
   if (c.units.length > 0) {
     const types = [...new Set(c.units.map((u) => u.suplyTyNm))].join(', ');
     parts.push(`[공급유형] ${types}`);
