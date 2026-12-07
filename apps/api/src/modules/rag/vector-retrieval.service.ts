@@ -19,6 +19,7 @@ import {
   toRetrievalItem,
 } from './retrieval-helpers';
 import type { UserProfile as UserProfileType } from '@welfare-ai/shared-types';
+import { SIDO_CODES } from '@welfare-ai/shared-utils';
 import { RagCacheService } from './rag-cache.service';
 import { RerankerService } from './reranker.service';
 import {
@@ -72,6 +73,32 @@ type QdrantHit = {
 type QdrantFilter = NonNullable<
   NonNullable<Parameters<QdrantClient['search']>[1]>['filter']
 >;
+
+/**
+ * 프로필의 sidoCode(2자리 법정동 시도코드)를 사회복지시설 데이터의 시도명으로
+ * 바꾼다. 코드로 직접 맞추지 않는 이유가 있다.
+ *
+ * 시설 API(B554287)의 jrsdSggCd는 개편된 법정동코드를 쓴다 — 실측에서
+ * 강원 51, 전북 52, 그리고 광주·전남이 합쳐진 "전남광주통합특별시" 12가
+ * 나왔고, 구 코드 29/42/45/46은 한 건도 없었다. 반면 앱의 SIDO_CODES와
+ * 프로필 드롭다운, 청약 공고의 Region.code는 아직 구 코드다(청약 공고
+ * 실측: 11~50만 존재, 12/51/52는 0건). 코드로 join하면 그 네 지역
+ * 사용자에게 시설이 0건이 된다.
+ *
+ * 그래서 이름으로 맞추고, 개편 전후 이름을 같이 넣는다. 지역 필터가 0건이면
+ * 호출부가 전국으로 넓히므로, 이름이 하나도 안 맞아도 빈손이 되지는 않는다.
+ */
+export function facilitySidoNames(regionCode: string | null | undefined): string[] {
+  if (!regionCode) return [];
+  const canonical = SIDO_CODES[regionCode];
+  const extra: Record<string, string[]> = {
+    '29': ['전남광주통합특별시'], // 광주광역시
+    '46': ['전남광주통합특별시'], // 전라남도
+    '42': ['강원도'], // 강원특별자치도 (개편 전 명칭)
+    '45': ['전라북도'], // 전북특별자치도 (개편 전 명칭)
+  };
+  return [...new Set([canonical, ...(extra[regionCode] ?? [])].filter(Boolean))];
+}
 
 @Injectable()
 export class VectorRetrievalService {
@@ -373,25 +400,52 @@ export class VectorRetrievalService {
   ): Promise<RetrievalResult> {
     const query = facilityType ? `${facilityType} ${question}` : question;
     const normalizedQuery = normalizeCacheText(query);
+    const sidoNames = facilitySidoNames(regionCode);
     const { value, hit } = await this.ragCache.getOrLoad<RetrievalResult>({
       namespace: 'vector:welfare-facility',
       keyParts: [normalizedQuery, facilityType, regionCode ?? ''],
       ttlSeconds: RETRIEVAL_CACHE_TTL_SECONDS,
       dataVersionScope: 'facility',
       loader: async () => {
-        const candidates = await this.hybridSearch({
+        // 시설은 주소록이다. 전국 4만여 건에서 의미적으로만 고르면 건수가
+        // 많은 수도권이 계속 올라온다 — 사용자가 갈 수 없는 시설이다.
+        const regionFilter: QdrantFilter | undefined =
+          sidoNames.length > 0
+            ? {
+                should: sidoNames.map((name) => ({
+                  key: 'sidoName',
+                  match: { value: name },
+                })),
+              }
+            : undefined;
+
+        let scope: 'region' | 'nationwide' = regionFilter ? 'region' : 'nationwide';
+        let candidates = await this.hybridSearch({
           text: normalizedQuery,
           namespace: 'welfare-facility',
           limit: 16,
-          // 전용 컬렉션이라 source 필터가 필요 없다.
+          // 전용 컬렉션이라 source 필터는 필요 없다. 지역만 좁힌다.
+          filter: regionFilter,
           collection: FACILITY_COLLECTION,
           denseScoreThreshold: 0.35,
         });
+        // 지역 안에 없으면 전국으로 넓힌다. 복지 서비스에서 "없습니다"는
+        // 틀리면 사용자가 신청을 포기하는 답이다.
+        if (regionFilter && candidates.length === 0) {
+          scope = 'nationwide';
+          candidates = await this.hybridSearch({
+            text: normalizedQuery,
+            namespace: 'welfare-facility',
+            limit: 16,
+            collection: FACILITY_COLLECTION,
+            denseScoreThreshold: 0.35,
+          });
+        }
         const searchResult = await this.rerankHits(normalizedQuery, candidates, 8);
 
         this.traceVectorSearch(traceId, 'Qdrant 복지시설 검색', query, searchResult, {
-          must: [{ key: 'source', match: { value: 'welfare_facility' } }],
-          region: regionCode,
+          sidoNames,
+          scope,
         });
 
         return {
