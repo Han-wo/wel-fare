@@ -38,7 +38,14 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
-import { buildCriteriaBlock } from './lh-notice-detail.util';
+import { buildCriteriaBlock, buildCriteriaBlockFromLines, pickCriteriaLines } from './lh-notice-detail.util';
+import {
+  findNoticePdf,
+  MAX_PDF_BYTES,
+  pdfDownloadUrl,
+  pdfToLines,
+  reflowPdfLines,
+} from './lh-notice-attachment.util';
 
 // ── 설정 ─────────────────────────────────────────────────
 const API_KEY = getRequiredAnyEnv(['LH_API_KEY', 'GOV24_API_KEY', 'PUBLIC_DATA_API_KEY']);
@@ -75,6 +82,12 @@ const DETAIL_TIMEOUT_MS = 20000;
 // 정상이다(실측: 92건 중 60건 성공 = 65%). 그래서 0건이 아니라 비율로 본다 —
 // 0건만 감시하면 추출이 서서히 비어 가는 걸 놓친다.
 const CRITERIA_MIN_RATIO = Number(process.env.LH_CRITERIA_MIN_RATIO ?? 0.3);
+/**
+ * 상세 페이지에서 자격이 안 나오면 첨부 공고문 PDF를 받아 본다.
+ * LH_NOTICE_FETCH_PDF=off로 끌 수 있다 — 느려지거나 LH가 막을 때를 위한 스위치다.
+ */
+const FETCH_PDF = process.env.LH_NOTICE_FETCH_PDF !== 'off';
+const PDF_TIMEOUT_MS = 60000;
 
 const COLLECTION = process.env.QDRANT_COLLECTION ?? 'welfare_policies';
 
@@ -253,7 +266,8 @@ function buildPageContent(n: LhNotice): string {
   if (n.criteria) {
     parts.push(n.criteria);
     parts.push(
-      `[참고] 위 자격은 공고 상세 페이지에서 추출한 요약입니다. 소득·자산 기준 등 세부 요건은 신청링크의 공고문 원문을 확인하세요.`,
+      // 출처는 자격 블록 첫 줄이 밝힌다(상세 페이지 / 첨부 공고문 PDF).
+      `[참고] 위 자격은 공고에서 추출한 요약입니다. 소득·자산 기준 등 세부 요건은 신청링크의 공고문 원문을 확인하세요.`,
     );
   } else {
     // 상세를 못 받았거나(마감 공고·추출 실패) 자격 문장이 없을 때의 폴백.
@@ -283,12 +297,15 @@ function noticePointId(panId: string, uppAisTpCd: string): number {
  */
 async function fillCriteria(
   notices: LhNotice[],
-): Promise<{ filled: number; empty: number; failed: number }> {
+): Promise<{ filled: number; pdfFilled: number; empty: number; failed: number }> {
   const targets = notices.filter((n) => n.dtlUrl && !/마감/.test(n.panSs));
-  if (!FETCH_DETAIL || targets.length === 0) return { filled: 0, empty: 0, failed: 0 };
+  if (!FETCH_DETAIL || targets.length === 0) {
+    return { filled: 0, pdfFilled: 0, empty: 0, failed: 0 };
+  }
 
   console.log(`\n🔎 접수중 공고 ${targets.length}건의 신청자격 수집 중...`);
   let filled = 0;
+  let pdfFilled = 0;
   let empty = 0;
   let failed = 0;
 
@@ -307,10 +324,24 @@ async function fillCriteria(
               'Accept-Language': 'ko-KR,ko;q=0.9',
             },
           });
-          const block = buildCriteriaBlock(String(data));
-          n.criteria = block;
-          if (block) filled += 1;
-          else empty += 1;
+          const html = String(data);
+          const block = buildCriteriaBlock(html);
+          if (block) {
+            n.criteria = block;
+            filled += 1;
+            return;
+          }
+
+          // HTML에 자격이 없는 유형(영구임대·국민임대·행복주택)은 첨부 공고문에만
+          // 싣는다. 실측으로 그 19건 전부 공고문 PDF가 있었다.
+          const fromPdf = FETCH_PDF ? await criteriaFromPdf(html) : null;
+          if (fromPdf) {
+            n.criteria = fromPdf;
+            pdfFilled += 1;
+          } else {
+            n.criteria = null;
+            empty += 1;
+          }
         } catch {
           n.criteria = null;
           failed += 1;
@@ -320,7 +351,38 @@ async function fillCriteria(
     process.stdout.write(`   ${Math.min(i + DETAIL_CONCURRENCY, targets.length)}/${targets.length}\r`);
   }
   console.log('');
-  return { filled, empty, failed };
+  return { filled, pdfFilled, empty, failed };
+}
+
+/**
+ * 첨부 공고문 PDF에서 자격을 뽑는다. 실패는 null — 호출부가 건수로 보고한다.
+ *
+ * 디스크에 쓰지 않는다. 내려받는 파일은 신뢰할 수 없는 외부 데이터고, 여기서
+ * 필요한 건 텍스트뿐이다.
+ */
+async function criteriaFromPdf(html: string): Promise<string | null> {
+  const attachment = findNoticePdf(html);
+  if (!attachment) return null;
+
+  const res = await axios.get<ArrayBuffer>(pdfDownloadUrl(attachment.fileId), {
+    timeout: PDF_TIMEOUT_MS,
+    responseType: 'arraybuffer',
+    maxContentLength: MAX_PDF_BYTES,
+    maxBodyLength: MAX_PDF_BYTES,
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; welfare-ai/1.0)' },
+  });
+
+  const bytes = new Uint8Array(res.data);
+  // 받은 게 PDF가 아니면(로그인 리다이렉트·에러 페이지) 파싱을 시도하지 않는다.
+  if (bytes.length < 5 || Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-') {
+    return null;
+  }
+
+  const lines = reflowPdfLines(await pdfToLines(bytes));
+  return buildCriteriaBlockFromLines(
+    pickCriteriaLines(lines, { maxLine: 400 }),
+    '첨부 공고문 PDF',
+  );
 }
 
 function prepare(notices: LhNotice[]): PreparedNotice[] {
@@ -503,11 +565,13 @@ async function main() {
 
   const detail = await fillCriteria(notices);
   if (FETCH_DETAIL) {
-    const attempted = detail.filled + detail.empty + detail.failed;
-    const ratio = attempted > 0 ? detail.filled / attempted : 1;
+    const succeeded = detail.filled + detail.pdfFilled;
+    const attempted = succeeded + detail.empty + detail.failed;
+    const ratio = attempted > 0 ? succeeded / attempted : 1;
     console.log(
-      `   신청자격 추출: 성공 ${detail.filled} (${(ratio * 100).toFixed(0)}%) / ` +
-        `상세 페이지에 자격 없음 ${detail.empty} / 요청실패 ${detail.failed}`,
+      `   신청자격 추출: 성공 ${succeeded} (${(ratio * 100).toFixed(0)}%) ` +
+        `[상세페이지 ${detail.filled} + 첨부PDF ${detail.pdfFilled}] / ` +
+        `어디에도 자격 없음 ${detail.empty} / 요청실패 ${detail.failed}`,
     );
     // 비율이 무너지면 LH가 페이지를 바꿨다는 뜻이다. 조용히 넘기면 자격 답변이
     // 서서히 비어 가는 걸 아무도 모른다.

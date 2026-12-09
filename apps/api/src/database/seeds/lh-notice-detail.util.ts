@@ -57,6 +57,23 @@ const NOISE_PATTERNS: RegExp[] = [
   /청약자격확인|서류제출대상자\s*명단|셀프\s*검증하기/,
   /신청서를\s*잘못\s*작성/,
   /현장접수\s*시\s*혼잡/,
+
+  // 첨부 공고문(PDF) 상용구. LH 표준 모집공고문이라 공고마다 같은 문구가 들어오고,
+  // '신청자격'·'입주자격'이라는 낱말이 섞여 있어 조건처럼 보인다. 그대로 두면
+  // 2,000자 예산을 이 안내문이 먹고 실제 자격이 밀려난다(실측: 10블록 중 6블록).
+  /참고자료로만\s*활용/,
+  /착오\s*신청|자격\s*미숙지/,
+  /중복선정|대기자\s*명부에서\s*제외/,
+  /공급일정은\s*추후/,
+  /청약접수는/,
+  /서류제출대상자\s*중\s*서류를\s*제출한/,
+  // "자세한 건 공고문 본문 [3. 신청자격...]을 보라"는 포인터. 조건이 아니다.
+  /세부\s*자격요건은\s*공고문/,
+
+  // 내용 없는 섹션 머리글. PDF를 불릿 단위로 묶으면 제목만 있는 블록이 남는다
+  // ("■ 신청자격별 소득·자산 기준"). 조건을 담은 블록은 뒤에 문장이 붙어 있어
+  // 이 패턴(끝까지 제목 명사)에 걸리지 않는다.
+  /^(?:[■◎▣□●•※]|\d\.)\s*[^.。!?]{0,24}(?:기준|내용|요건|선정방법|신청자격)\s*$/,
 ];
 
 /**
@@ -106,17 +123,25 @@ export function htmlToLines(html: string): string[] {
 }
 
 /**
- * 상세 페이지 HTML에서 자격 문장만 뽑는다.
- * 추출할 게 없으면 빈 배열 — 호출부가 그 사실을 보고해야 한다.
+ * 평문 줄 목록에서 자격 문장만 고른다.
+ *
+ * HTML과 PDF가 같은 판정을 쓰도록 줄 선별만 떼어 놓았다. LH가 상세 페이지를
+ * 클라이언트 렌더링으로 바꾼 뒤로 자격이 첨부 공고문에만 남는 공고가 생겼고
+ * (실측 2026-12-09: 접수중 47건 중 19건), 그쪽은 PDF에서 줄을 얻어 온다.
+ * 패턴을 두 군데 두면 한쪽만 고치는 일이 반드시 생긴다.
  */
-export function extractCriteria(html: string): string[] {
-  const lines = htmlToLines(html);
+export function pickCriteriaLines(
+  lines: string[],
+  options: { maxLine?: number } = {},
+): string[] {
+  // PDF는 불릿 한 덩어리가 HTML 한 줄보다 길다. 상한을 호출부가 올릴 수 있게 둔다.
+  const maxLine = options.maxLine ?? MAX_LINE;
   const picked: string[] = [];
   const seen = new Set<string>();
   let total = 0;
 
   for (const line of lines) {
-    if (line.length < MIN_LINE || line.length > MAX_LINE) continue;
+    if (line.length < MIN_LINE || line.length > maxLine) continue;
     if (NOISE_PATTERNS.some((re) => re.test(line))) continue;
     if (!CRITERIA_PATTERNS.some((re) => re.test(line))) continue;
 
@@ -134,6 +159,14 @@ export function extractCriteria(html: string): string[] {
 }
 
 /**
+ * 상세 페이지 HTML에서 자격 문장만 뽑는다.
+ * 추출할 게 없으면 빈 배열 — 호출부가 그 사실을 보고해야 한다.
+ */
+export function extractCriteria(html: string): string[] {
+  return pickCriteriaLines(htmlToLines(html));
+}
+
+/**
  * content에 붙일 블록. 추출이 없으면 null — 호출부가 안내문으로 대체한다.
  *
  * 일반 안내문만 뽑힌 경우도 null이다. 영구임대·국민임대·행복주택 공고는 자격을
@@ -142,8 +175,18 @@ export function extractCriteria(html: string): string[] {
  * 자격을 확인했다고 오해한다. 차라리 "첨부 공고문을 보라"는 안내가 정확하다.
  */
 export function buildCriteriaBlock(html: string): string | null {
-  const lines = extractCriteria(html);
+  return buildCriteriaBlockFromLines(extractCriteria(html), '공고 상세 페이지');
+}
+
+/**
+ * 고른 줄로 content에 붙일 블록을 만든다. 출처를 본문에 적어 두면, 사용자도
+ * 답변에서 이 자격이 어디서 온 요약인지 알 수 있다.
+ */
+export function buildCriteriaBlockFromLines(
+  lines: string[],
+  sourceLabel: string,
+): string | null {
   if (lines.length === 0) return null;
   if (!hasSubstantiveCriteria(lines)) return null;
-  return [`[신청자격] (공고 상세 페이지에서 추출)`, ...lines.map((l) => `- ${l}`)].join('\n');
+  return [`[신청자격] (${sourceLabel}에서 추출)`, ...lines.map((l) => `- ${l}`)].join('\n');
 }
