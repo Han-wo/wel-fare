@@ -21,6 +21,7 @@ import {
 import { buildQdrantVectors } from '../../common/sparse-vector';
 import { roundRobinByProvince } from './region-rotation.util';
 import { effectivePageSize } from './page-size.util';
+import { canonicalSidoCode, getSidoCode, getSidoName } from '@welfare-ai/shared-utils';
 
 // ── 설정 ─────────────────────────────────────────────────
 const API_KEY = getRequiredEnv('PUBLIC_DATA_API_KEY');
@@ -185,25 +186,30 @@ const REGION_CODES: { brtcCode: string; brtcNm: string; signguCode: string; sign
   { brtcCode: '41', brtcNm: '경기도', signguCode: '800', signguNm: '연천군' },
   { brtcCode: '41', brtcNm: '경기도', signguCode: '820', signguNm: '가평군' },
   { brtcCode: '41', brtcNm: '경기도', signguCode: '830', signguNm: '양평군' },
-  // 강원도
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '110', signguNm: '춘천시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '130', signguNm: '원주시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '150', signguNm: '강릉시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '170', signguNm: '동해시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '190', signguNm: '태백시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '210', signguNm: '속초시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '230', signguNm: '삼척시' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '720', signguNm: '홍천군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '730', signguNm: '횡성군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '750', signguNm: '영월군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '760', signguNm: '평창군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '770', signguNm: '정선군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '780', signguNm: '철원군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '790', signguNm: '화천군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '800', signguNm: '양구군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '810', signguNm: '인제군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '820', signguNm: '고성군' },
-  { brtcCode: '42', brtcNm: '강원도', signguCode: '830', signguNm: '양양군' },
+  // 강원·전북은 개편 코드(51/52)로만 조회된다. 실측 2026-12-09:
+  //   brtcCode=42 춘천 → NODATA_ERROR,  brtcCode=51 춘천 → 865건
+  //   brtcCode=42 원주 → NODATA_ERROR,  brtcCode=51 원주 → 1,251건
+  //   brtcCode=45 전주완산 → NODATA_ERROR, brtcCode=52 전주완산 → 873건
+  // 구 코드를 쓰는 동안 강원 18 + 전북 15 = 33개 시군구가 조용히 0건이었다.
+  // NODATA는 정상 응답이라 전체 0건 가드에도 걸리지 않는다.
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '110', signguNm: '춘천시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '130', signguNm: '원주시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '150', signguNm: '강릉시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '170', signguNm: '동해시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '190', signguNm: '태백시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '210', signguNm: '속초시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '230', signguNm: '삼척시' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '720', signguNm: '홍천군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '730', signguNm: '횡성군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '750', signguNm: '영월군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '760', signguNm: '평창군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '770', signguNm: '정선군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '780', signguNm: '철원군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '790', signguNm: '화천군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '800', signguNm: '양구군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '810', signguNm: '인제군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '820', signguNm: '고성군' },
+  { brtcCode: '51', brtcNm: '강원특별자치도', signguCode: '830', signguNm: '양양군' },
   // 충청북도
   { brtcCode: '43', brtcNm: '충청북도', signguCode: '111', signguNm: '청주시 상당구' },
   { brtcCode: '43', brtcNm: '충청북도', signguCode: '112', signguNm: '청주시 서원구' },
@@ -237,21 +243,21 @@ const REGION_CODES: { brtcCode: string; brtcNm: string; signguCode: string; sign
   { brtcCode: '44', brtcNm: '충청남도', signguCode: '810', signguNm: '예산군' },
   { brtcCode: '44', brtcNm: '충청남도', signguCode: '825', signguNm: '태안군' },
   // 전라북도
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '111', signguNm: '전주시 완산구' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '113', signguNm: '전주시 덕진구' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '130', signguNm: '군산시' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '140', signguNm: '익산시' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '180', signguNm: '정읍시' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '190', signguNm: '남원시' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '210', signguNm: '김제시' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '710', signguNm: '완주군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '720', signguNm: '진안군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '730', signguNm: '무주군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '740', signguNm: '장수군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '750', signguNm: '임실군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '770', signguNm: '순창군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '790', signguNm: '고창군' },
-  { brtcCode: '45', brtcNm: '전라북도', signguCode: '800', signguNm: '부안군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '111', signguNm: '전주시 완산구' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '113', signguNm: '전주시 덕진구' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '130', signguNm: '군산시' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '140', signguNm: '익산시' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '180', signguNm: '정읍시' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '190', signguNm: '남원시' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '210', signguNm: '김제시' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '710', signguNm: '완주군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '720', signguNm: '진안군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '730', signguNm: '무주군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '740', signguNm: '장수군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '750', signguNm: '임실군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '770', signguNm: '순창군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '790', signguNm: '고창군' },
+  { brtcCode: '52', brtcNm: '전북특별자치도', signguCode: '800', signguNm: '부안군' },
   // 전라남도
   { brtcCode: '46', brtcNm: '전라남도', signguCode: '110', signguNm: '목포시' },
   { brtcCode: '46', brtcNm: '전라남도', signguCode: '130', signguNm: '여수시' },
@@ -729,6 +735,10 @@ async function upsertToNeo4j(complexes: PreparedHousingComplex[]): Promise<void>
       name: c.hsmpNm ?? '',
       address: c.rnAdres ?? '',
       region: c.brtcNm ?? '',
+    // Region 노드는 code로 MERGE한다 — 이름으로만 MERGE하면 code가 비어서
+    // housing-graph의 r.code 비교가 한 건도 매칭되지 않는다(실측 31,089건 전부).
+    regionCode: canonicalSidoCode(getSidoCode(c.brtcNm ?? '') ?? ''),
+    regionName: getSidoName(canonicalSidoCode(getSidoCode(c.brtcNm ?? '') ?? '')),
       sigungu: c.signguNm ?? '',
       manager: c.insttNm ?? '',
       hshldCo: c.hshldCo ?? 0,
@@ -752,8 +762,9 @@ async function upsertToNeo4j(complexes: PreparedHousingComplex[]): Promise<void>
           h.syncHash = row.syncHash,
           h.updatedAt = datetime()
       WITH h, row
-      FOREACH (regionName IN CASE WHEN row.region <> '' THEN [row.region] ELSE [] END |
-        MERGE (r:Region {name: regionName})
+      FOREACH (code IN CASE WHEN row.regionCode <> '' THEN [row.regionCode] ELSE [] END |
+        MERGE (r:Region {code: code})
+          SET r.name = row.regionName
         MERGE (h)-[:LOCATED_IN]->(r)
       )
       `,
@@ -795,11 +806,23 @@ async function main() {
   // 끝까지 못 받은 시군구. 조용히 넘기지 않고 마지막에 보고한다.
   const failedRegions: { name: string; reason: string }[] = [];
 
+  // 시도 단위 0건 집계. 상류가 지역 코드 체계를 바꾸면 그 시도의 모든 시군구가
+  // NODATA로 떨어지는데, NODATA는 정상 응답이라 전체 0건 가드에 걸리지 않는다.
+  // 강원·전북이 구 코드(42/45) 때문에 그렇게 통째로 비어 있었다.
+  const requestedByProvince = new Map<string, number>();
+  const emptyByProvince = new Map<string, number>();
+  for (const region of pending) {
+    requestedByProvince.set(region.brtcNm, (requestedByProvince.get(region.brtcNm) ?? 0) + 1);
+  }
+
   async function fetchRegion(region: typeof REGION_CODES[0]): Promise<HousingComplex[]> {
     const { brtcCode, brtcNm, signguCode, signguNm } = region;
     try {
       const first = await fetchHousing(brtcCode, signguCode, 1);
-      if (first.total === 0) return [];
+      if (first.total === 0) {
+        emptyByProvince.set(brtcNm, (emptyByProvince.get(brtcNm) ?? 0) + 1);
+        return [];
+      }
       let allItems = [...first.items];
       // 1페이지가 실제로 적용받은 크기를 그대로 쓴다. 다른 시군구가 동시에
       // 크기를 낮춰도 이 시군구의 offset은 흔들리지 않는다.
@@ -847,6 +870,16 @@ async function main() {
   }
   saveState(state);
   console.log(`\n✅ 수집 완료: ${allComplexes.length}개 단지`);
+
+  const deadProvinces = [...requestedByProvince.entries()].filter(
+    ([name, requested]) => requested > 0 && (emptyByProvince.get(name) ?? 0) === requested,
+  );
+  if (deadProvinces.length > 0) {
+    console.warn(
+      `⚠️  시도 전체가 0건입니다 — 지역 코드 체계가 바뀌었을 수 있습니다: ` +
+        deadProvinces.map(([name, n]) => `${name}(${n}개 시군구)`).join(', '),
+    );
+  }
 
   // 여기까지 왔으면 pending > 0이다 — 요청을 보냈는데 0건이면 상류 문제다.
   if (allComplexes.length === 0) {
