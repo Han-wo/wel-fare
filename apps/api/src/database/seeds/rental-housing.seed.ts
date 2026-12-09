@@ -809,6 +809,15 @@ async function main() {
   // 시도 단위 0건 집계. 상류가 지역 코드 체계를 바꾸면 그 시도의 모든 시군구가
   // NODATA로 떨어지는데, NODATA는 정상 응답이라 전체 0건 가드에 걸리지 않는다.
   // 강원·전북이 구 코드(42/45) 때문에 그렇게 통째로 비어 있었다.
+  //
+  // 단, 그 시도의 시군구를 이번 실행에서 전부 요청했을 때만 신호로 쓴다.
+  // 체크포인트 때문에 일부만 대상이 되는 게 보통이고, 그 일부가 우연히 0건인
+  // 일은 흔하다 — 실측으로 전라남도 22개 중 7개만 대상이던 실행에서 바로
+  // 오탐이 났다. 코드 체계가 바뀌면 그 시도는 어차피 전부 0건이 된다.
+  const totalByProvince = new Map<string, number>();
+  for (const region of REGION_CODES) {
+    totalByProvince.set(region.brtcNm, (totalByProvince.get(region.brtcNm) ?? 0) + 1);
+  }
   const requestedByProvince = new Map<string, number>();
   const emptyByProvince = new Map<string, number>();
   for (const region of pending) {
@@ -872,7 +881,10 @@ async function main() {
   console.log(`\n✅ 수집 완료: ${allComplexes.length}개 단지`);
 
   const deadProvinces = [...requestedByProvince.entries()].filter(
-    ([name, requested]) => requested > 0 && (emptyByProvince.get(name) ?? 0) === requested,
+    ([name, requested]) =>
+      requested > 0 &&
+      requested === totalByProvince.get(name) &&
+      (emptyByProvince.get(name) ?? 0) === requested,
   );
   if (deadProvinces.length > 0) {
     console.warn(

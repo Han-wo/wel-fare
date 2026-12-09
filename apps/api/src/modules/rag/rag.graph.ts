@@ -763,6 +763,26 @@ export function createRagGraph(
     // 도구를 부르는 턴의 텍스트는 답변이 아니라 preamble("먼저 검색해볼게요")이다.
     // 이걸 answer에 실으면 shouldContinue가 도구 실행 전에 루프를 끝내버린다.
     const hasFinalToolCalls = Boolean(finalMessage.tool_calls?.length);
+
+    // 송출 차단은 tool_call_chunks가 도착한 뒤에야 걸린다. 모델이 도구 호출보다
+    // 텍스트를 먼저 흘리면 그 preamble은 이미 클라이언트로 나갔는데 저장본에는
+    // 빠진다 — 화면과 저장 답변이 어긋나고, 새로고침하면 앞부분이 사라진다.
+    //
+    // 실측(2026-12-09, 4개 질문)으로는 현재 모델이 텍스트를 앞세우지 않아 스트리밍과
+    // 저장본이 완전히 일치했다. 그래서 모든 턴의 첫 토큰을 늦추는 버퍼링은 넣지
+    // 않는다 — 일어나지 않는 문제를 위해 체감 지연을 올리는 거래다.
+    // 대신 일어나면 보이게 둔다. 모델이나 프롬프트가 바뀌어 순서가 달라지면
+    // 트레이스에 남아, 조용히 어긋나는 대신 추적할 수 있다.
+    if (hasFinalToolCalls && textAccumulated) {
+      services.recordEvent(state.traceId, {
+        type: 'decision',
+        title: '도구 호출 전 텍스트 송출됨',
+        detail:
+          `모델이 도구를 부르는 턴에서 텍스트 ${textAccumulated.length}자를 먼저 흘렸습니다. ` +
+          '이 텍스트는 최종 답변에 포함되지 않으므로 화면과 저장본이 어긋납니다.',
+        payload: { leakedLength: textAccumulated.length, preview: textAccumulated.slice(0, 200) },
+      });
+    }
     return {
       messages: [finalMessage],
       skipSave: false,
