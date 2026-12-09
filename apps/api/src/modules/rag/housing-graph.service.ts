@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Driver } from 'neo4j-driver';
+import { expandSidoCodes, expandSidoNames } from '@welfare-ai/shared-utils';
 import { TraceFacade } from './trace-facade.service';
 import type { RetrievalItem } from './retrieval.types';
 import { buildHousingAnnouncementGraph, buildHousingComplexGraph } from './graph-trace-mapper';
@@ -25,6 +26,12 @@ export class HousingGraphService {
 
   async fetchHousingAnnouncements(sidoCode: string, traceId?: string): Promise<RetrievalItem[]> {
     const today = formatCompactDate(new Date());
+    // 지역 비교는 코드와 이름을 모두 본다. 시더가 Region 노드를 code로 MERGE하는
+    // 쪽과 name으로 MERGE하는 쪽으로 갈려 있었고(실측: LOCATED_IN 31,089건 전부
+    // code 없음), 그래서 r.code 단독 비교는 한 건도 매칭되지 않았다.
+    // 코드는 개편 전·후를 함께 넘긴다 — 사용자 프로필에 구 코드가 남아 있을 수 있다.
+    const sidoCodes = expandSidoCodes(sidoCode);
+    const sidoNames = expandSidoNames(sidoCode);
     try {
       const { value, hit } = await this.ragCache.getOrLoad<RetrievalItem[]>({
         namespace: 'graph:housing-announcements',
@@ -46,7 +53,9 @@ export class HousingGraphService {
                 replace(COALESCE(a.subscptBgnde, ''), '-', '') AS startDate,
                 replace(COALESCE(a.subscptEndde, ''), '-', '') AS endDate,
                 replace(COALESCE(a.annoDate, ''), '-', '') AS annoDate
-              WHERE $sidoCode = '' OR $sidoCode IN regionCodes
+              WHERE size($sidoCodes) = 0
+                OR any(c IN regionCodes WHERE c IN $sidoCodes)
+                OR any(n IN regionNames WHERE n IN $sidoNames)
               RETURN a, regionNames,
                 CASE
                   WHEN startDate <> '' AND endDate <> '' AND startDate <= $today AND endDate >= $today THEN 0
@@ -57,7 +66,7 @@ export class HousingGraphService {
               ORDER BY priority ASC, annoDate DESC
               LIMIT 20
               `,
-              { sidoCode, today },
+              { sidoCodes, sidoNames, today },
             );
 
             for (const record of annoRes.records) {
@@ -123,6 +132,12 @@ export class HousingGraphService {
   }
 
   async fetchHousingComplexes(sidoCode: string, traceId?: string): Promise<RetrievalItem[]> {
+    // 지역 비교는 코드와 이름을 모두 본다. 시더가 Region 노드를 code로 MERGE하는
+    // 쪽과 name으로 MERGE하는 쪽으로 갈려 있었고(실측: LOCATED_IN 31,089건 전부
+    // code 없음), 그래서 r.code 단독 비교는 한 건도 매칭되지 않았다.
+    // 코드는 개편 전·후를 함께 넘긴다 — 사용자 프로필에 구 코드가 남아 있을 수 있다.
+    const sidoCodes = expandSidoCodes(sidoCode);
+    const sidoNames = expandSidoNames(sidoCode);
     try {
       const { value, hit } = await this.ragCache.getOrLoad<RetrievalItem[]>({
         namespace: 'graph:housing-complexes',
@@ -137,12 +152,14 @@ export class HousingGraphService {
             const complexRes = await session.run(
               `
               MATCH (h:HousingComplex)-[:LOCATED_IN]->(r:Region)
-              WHERE $sidoCode = '' OR r.code = $sidoCode
-              RETURN h, r.name AS regionName
+              WHERE size($sidoCodes) = 0
+                OR r.code IN $sidoCodes
+                OR r.name IN $sidoNames
+              RETURN h, coalesce(r.name, r.code) AS regionName
               ORDER BY h.hshldCo DESC
               LIMIT 5
               `,
-              { sidoCode },
+              { sidoCodes, sidoNames },
             );
 
             for (const record of complexRes.records) {
@@ -209,6 +226,13 @@ export class HousingGraphService {
       new Date(todayDate.getTime() + daysAhead * 24 * 60 * 60 * 1000),
     );
 
+    // 지역 비교는 코드와 이름을 모두 본다. 시더가 Region 노드를 code로 MERGE하는
+    // 쪽과 name으로 MERGE하는 쪽으로 갈려 있었고(실측: LOCATED_IN 31,089건 전부
+    // code 없음), 그래서 r.code 단독 비교는 한 건도 매칭되지 않았다.
+    // 코드는 개편 전·후를 함께 넘긴다 — 사용자 프로필에 구 코드가 남아 있을 수 있다.
+    const sidoCodes = expandSidoCodes(sidoCode);
+    const sidoNames = expandSidoNames(sidoCode);
+
     try {
       const { value, hit } = await this.ragCache.getOrLoad<RetrievalItem[]>({
         namespace: 'graph:upcoming-deadlines',
@@ -228,7 +252,9 @@ export class HousingGraphService {
                 )
               OPTIONAL MATCH (a)-[:AVAILABLE_IN]->(r:Region)
               WITH a, collect(DISTINCT r.name) AS regionNames, collect(DISTINCT r.code) AS regionCodes
-              WHERE $sidoCode = '' OR $sidoCode IN regionCodes
+              WHERE size($sidoCodes) = 0
+                OR any(c IN regionCodes WHERE c IN $sidoCodes)
+                OR any(n IN regionNames WHERE n IN $sidoNames)
               RETURN a, regionNames,
                 CASE
                   WHEN replace(a.subscptBgnde, '-', '') <= $today AND replace(a.subscptEndde, '-', '') >= $today THEN 0
@@ -237,7 +263,7 @@ export class HousingGraphService {
               ORDER BY priority ASC, replace(a.subscptBgnde, '-', '') ASC, replace(a.subscptEndde, '-', '') ASC
               LIMIT 15
               `,
-              { today, upperDate, sidoCode },
+              { today, upperDate, sidoCodes, sidoNames },
             );
 
             const items = result.records.map((record) => {

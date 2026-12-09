@@ -1,4 +1,5 @@
 import type { UserProfile } from '../store/user.store';
+import { getSidoShortName } from '@welfare-ai/shared-utils';
 
 export function getSuggestedQuestions(profile: UserProfile | null): string[] {
   if (!profile) {
@@ -83,7 +84,7 @@ export function getSuggestedQuestions(profile: UserProfile | null): string[] {
 
   /* 지역 */
   if (profile.sidoCode) {
-    const sidoName = SIDO_NAME[profile.sidoCode];
+    const sidoName = getSidoShortName(profile.sidoCode);
     if (sidoName) {
       questions.push(`${sidoName} 지역 복지 혜택 알려줘`);
     }
@@ -104,9 +105,3 @@ function getAge(birthDate: string): number {
   return age;
 }
 
-const SIDO_NAME: Record<string, string> = {
-  '11': '서울', '26': '부산', '27': '대구', '28': '인천',
-  '29': '광주', '30': '대전', '31': '울산', '36': '세종',
-  '41': '경기', '43': '충북', '44': '충남', '45': '전북',
-  '46': '전남', '47': '경북', '48': '경남', '50': '제주',
-};

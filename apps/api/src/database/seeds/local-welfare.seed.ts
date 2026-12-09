@@ -26,7 +26,7 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
-import { getSidoCode } from '@welfare-ai/shared-utils';
+import { canonicalSidoCode, getSidoCode, getSidoName } from '@welfare-ai/shared-utils';
 import {
   closePolicySyncDataSource,
   syncPoliciesToPostgres,
@@ -327,7 +327,10 @@ function toRelationalPolicyInput(policy: LocalPolicyDetail): RelationalPolicyUps
     applicationEnd: normalizeDate(policy.enfcEndYmd),
     status: 'ACTIVE',
     applyUrl: `https://www.bokjiro.go.kr/ssis-tbu/twataa/wlfareInfo/moveTWAT52011M.do?wlfareInfoId=${policy.servId}`,
-    sidoCodes: [getSidoCode(policy.ctpvNm) ?? null].filter(Boolean) as string[],
+    // 대표 코드로 저장한다 — 구 코드(42/45)가 더 퍼지면 지역 비교가 또 갈린다.
+    sidoCodes: [canonicalSidoCode(getSidoCode(policy.ctpvNm) ?? '') || null].filter(
+      Boolean,
+    ) as string[],
     tags,
     rawData: policy as unknown as Record<string, unknown>,
     qdrantPointId: String(servIdToNum(policy.servId)),
@@ -383,6 +386,10 @@ async function upsertToNeo4j(policies: PreparedLocalPolicy[]): Promise<void> {
     id: p.servId,
     name: p.servNm,
     region: p.ctpvNm ?? '',
+    // Region 노드는 code로 MERGE하고 표시명은 현행 명칭으로 맞춘다. 상류가 개편 전
+    // 명칭('강원도')을 줘도 노드가 쪼개지지 않게 대표 코드로 수렴시킨다.
+    regionCode: canonicalSidoCode(getSidoCode(p.ctpvNm ?? '') ?? ''),
+    regionName: getSidoName(canonicalSidoCode(getSidoCode(p.ctpvNm ?? '') ?? '')),
     sigungu: p.sggNm ?? '',
     ministry: p.bizChrDeptNm ?? '',
     summary: cleanText(p.servDgst),
@@ -410,8 +417,9 @@ async function upsertToNeo4j(policies: PreparedLocalPolicy[]): Promise<void> {
           pol.syncHash = row.syncHash,
           pol.updatedAt = datetime()
       WITH pol, row
-      FOREACH (regionName IN CASE WHEN row.region <> '' THEN [row.region] ELSE [] END |
-        MERGE (r:Region {name: regionName})
+      FOREACH (code IN CASE WHEN row.regionCode <> '' THEN [row.regionCode] ELSE [] END |
+        MERGE (r:Region {code: code})
+          SET r.name = row.regionName
         MERGE (pol)-[:AVAILABLE_IN]->(r)
       )
       FOREACH (stage IN row.lifeStages |

@@ -8,6 +8,7 @@ import { api } from '../../../lib/api';
 import { useUserStore } from '../../../store/user.store';
 import { emitChatSessionsUpdated } from '../../../lib/chat-events';
 import { BrandMark } from '../../../components/brand-mark';
+import { getSidoShortName } from '@welfare-ai/shared-utils';
 
 const STARTERS = [
   { title: '주거 지원', body: '내 조건에서 지금 신청 가능한 주거 지원 찾아줘' },
@@ -16,24 +17,6 @@ const STARTERS = [
   { title: '생활비 지원', body: '저소득층 생활비 지원이 있는지 정리해줘' },
 ];
 
-const SIDO_MAP: Record<string, string> = {
-  '11': '서울',
-  '26': '부산',
-  '27': '대구',
-  '28': '인천',
-  '29': '광주',
-  '30': '대전',
-  '31': '울산',
-  '36': '세종',
-  '41': '경기',
-  '43': '충북',
-  '44': '충남',
-  '45': '전북',
-  '46': '전남',
-  '47': '경북',
-  '48': '경남',
-  '50': '제주',
-};
 
 const HOUSEHOLD_MAP: Record<string, string> = {
   SINGLE: '1인 가구',
@@ -108,7 +91,7 @@ function ChatIndex() {
     }
   };
 
-  const regionLabel = profile?.sidoCode ? SIDO_MAP[profile.sidoCode] : null;
+  const regionLabel = getSidoShortName(profile?.sidoCode) ?? null;
   const householdLabel = profile?.householdType ? HOUSEHOLD_MAP[profile.householdType] : null;
   const greetingName = userName ?? '사용자';
 

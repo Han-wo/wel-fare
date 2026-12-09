@@ -4,6 +4,8 @@
  * 생성할 알림 페이로드를 얻는다. DB 접근 없음.
  */
 
+import { expandSidoCodes } from '@welfare-ai/shared-utils';
+
 export const DEADLINE_THRESHOLDS = [7, 3, 1] as const;
 
 /** 하루 최대 match 알림 1건(다이제스트)에 담을 정책 수 */
@@ -64,13 +66,18 @@ export interface MatchableProfile {
 
 /**
  * 신규 정책이 프로필에 맞는지 판정.
- * - 지역: 정책 sidoCodes가 비어 있으면 전국으로 간주. 있으면 프로필 지역 포함 필요.
+ * - 지역: 정책 sidoCodes가 비어 있거나 'ALL'을 담으면 전국으로 간주. 그 외에는
+ *   프로필 지역과 겹쳐야 한다. 비교는 expandSidoCodes()를 거친다 — 상류가 소스마다
+ *   개편 전·후 코드를 섞어 주기 때문에(광주는 29가 아니라 통합 코드 12로 적재)
+ *   한 코드만 비교하면 해당 지역 사용자가 알림을 아예 못 받는다.
  * - 나이: AGE 요구조건이 있으면 프로필 나이가 범위 안이어야 함. 나이 미상이면 통과
  *   (과소 알림보다 과대 알림이 낫고, 상세 판정은 자격확인 그래프의 몫).
  */
 export function policyMatchesProfile(policy: MatchablePolicy, profile: MatchableProfile): boolean {
-  if (policy.sidoCodes && policy.sidoCodes.length > 0) {
-    if (!profile.sidoCode || !policy.sidoCodes.includes(profile.sidoCode)) return false;
+  if (policy.sidoCodes && policy.sidoCodes.length > 0 && !policy.sidoCodes.includes('ALL')) {
+    const mine = new Set(expandSidoCodes(profile.sidoCode));
+    if (mine.size === 0) return false;
+    if (!policy.sidoCodes.some((code) => mine.has(code))) return false;
   }
   if (profile.age !== null) {
     if (policy.minAge !== null && profile.age < policy.minAge) return false;

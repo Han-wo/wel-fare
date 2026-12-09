@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Driver } from 'neo4j-driver';
-import { calcAge } from '@welfare-ai/shared-utils';
+import { calcAge, expandSidoCodes } from '@welfare-ai/shared-utils';
 import type { UserProfile as UserProfileType } from '@welfare-ai/shared-types';
 import { TraceFacade } from './trace-facade.service';
 import {
@@ -40,8 +40,9 @@ export class PolicyGraphService {
               MATCH (p:Policy)
               OPTIONAL MATCH (p)-[:TARGETS_LIFE_STAGE]->(l:LifeStage {name: $lifeStage})
               WITH p, collect(DISTINCT l.name) AS lifeStages
-              OPTIONAL MATCH (p)-[:AVAILABLE_IN]->(r:Region {code: $sidoCode})
-              WITH p, lifeStages, collect(DISTINCT r.name) AS regions
+              OPTIONAL MATCH (p)-[:AVAILABLE_IN]->(r:Region)
+                WHERE r.code IN $sidoCodes
+              WITH p, lifeStages, collect(DISTINCT coalesce(r.name, r.code)) AS regions
               OPTIONAL MATCH (p)-[:TARGETS_GROUP]->(g:TargetGroup) WHERE g.name IN $targetGroups
               WITH p, lifeStages, regions, collect(DISTINCT g.name) AS targetGroups
               WITH p,
@@ -58,7 +59,7 @@ export class PolicyGraphService {
               `,
               {
                 lifeStage,
-                sidoCode: profile.sidoCode ?? '',
+                sidoCodes: expandSidoCodes(profile.sidoCode),
                 targetGroups: targetGroups.length > 0 ? targetGroups : ['__none__'],
               },
             );
@@ -127,7 +128,7 @@ export class PolicyGraphService {
                   collect(DISTINCT l.name) AS lifeStages,
                   collect(DISTINCT g.name) AS targetGroups,
                   collect(DISTINCT t.name) AS themes,
-                  collect(DISTINCT r.name) AS regions
+                  collect(DISTINCT coalesce(r.name, r.code)) AS regions
                 `,
                 { policyIds: normalizedIds },
               ),
@@ -222,7 +223,8 @@ export class PolicyGraphService {
               MATCH (p:Policy)
               OPTIONAL MATCH (p)-[:TARGETS_LIFE_STAGE]->(l:LifeStage {name: $lifeStage})
               WITH p, count(l) > 0 AS hasLifeStage
-              OPTIONAL MATCH (p)-[:AVAILABLE_IN]->(r:Region {code: $sidoCode})
+              OPTIONAL MATCH (p)-[:AVAILABLE_IN]->(r:Region)
+                WHERE r.code IN $sidoCodes
               WITH p, hasLifeStage, count(r) > 0 AS hasRegion
               OPTIONAL MATCH (p)-[:TARGETS_GROUP]->(g:TargetGroup) WHERE g.name IN $targetGroups
               WITH p, hasLifeStage, hasRegion, count(g) > 0 AS hasGroup
@@ -237,7 +239,7 @@ export class PolicyGraphService {
               `,
               {
                 lifeStage,
-                sidoCode: profile.sidoCode ?? '',
+                sidoCodes: expandSidoCodes(profile.sidoCode),
                 targetGroups: targetGroups.length > 0 ? targetGroups : ['__none__'],
               },
             );

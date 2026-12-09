@@ -38,7 +38,8 @@
     "db:backfill:chunks": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/database/seeds/chunk-backfill.seed.ts",
     "eval:answers": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/modules/rag/eval/run-answer-quality.ts",
     "db:recreate:qdrant": "TS_NODE_PROJECT=tsconfig.scripts.json node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/database/seeds/qdrant-recreate.seed.ts",
-    "db:seed:lh-notice": "TS_NODE_PROJECT=tsconfig.scripts.json node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/database/seeds/lh-notice.seed.ts"
+    "db:seed:lh-notice": "TS_NODE_PROJECT=tsconfig.scripts.json node -r dotenv/config -r ts-node/register/transpile-only -r tsconfig-paths/register src/database/seeds/lh-notice.seed.ts",
+    "db:normalize:region-graph": "TS_NODE_PROJECT=tsconfig.scripts.json ts-node -r dotenv/config src/database/seeds/region-graph-normalize.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

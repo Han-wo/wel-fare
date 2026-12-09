@@ -10,6 +10,7 @@ import { EmptyWithFilters, type DroppableFilter } from '../../../components/luci
 import { TagPill } from '../../../components/ui/tag-pill';
 import { type Policy, categoryLabel, deadlineTag, formatAmount } from '../../../lib/policy';
 import { useUserStore } from '../../../store/user.store';
+import { SIDO_UI_CHOICES } from '@welfare-ai/shared-utils';
 
 interface PolicyPage {
   items: Policy[];
@@ -38,25 +39,9 @@ const CATEGORY_FILTERS: Array<{ key: CategoryGroup | null; label: string }> = [
   { key: 'EDUCATION', label: '교육' },
 ];
 
-const SIDO_LIST = [
-  { code: '', name: '전체 지역' },
-  { code: '11', name: '서울특별시' },
-  { code: '26', name: '부산광역시' },
-  { code: '27', name: '대구광역시' },
-  { code: '28', name: '인천광역시' },
-  { code: '29', name: '광주광역시' },
-  { code: '30', name: '대전광역시' },
-  { code: '31', name: '울산광역시' },
-  { code: '36', name: '세종특별자치시' },
-  { code: '41', name: '경기도' },
-  { code: '43', name: '충청북도' },
-  { code: '44', name: '충청남도' },
-  { code: '45', name: '전북특별자치도' },
-  { code: '46', name: '전라남도' },
-  { code: '47', name: '경상북도' },
-  { code: '48', name: '경상남도' },
-  { code: '50', name: '제주특별자치도' },
-];
+// 지역 목록은 @welfare-ai/shared-utils 한 곳에서 온다 — 화면마다 복사해 두면
+// 코드 개편 때 한 군데씩 빠진다(강원이 모든 화면에서 빠져 있었다).
+const SIDO_LIST = [{ code: '', name: '전체 지역' }, ...SIDO_UI_CHOICES];
 
 const PAGE_SIZE = 60;
 

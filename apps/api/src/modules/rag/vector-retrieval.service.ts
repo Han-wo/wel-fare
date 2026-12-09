@@ -19,7 +19,7 @@ import {
   toRetrievalItem,
 } from './retrieval-helpers';
 import type { UserProfile as UserProfileType } from '@welfare-ai/shared-types';
-import { SIDO_CODES } from '@welfare-ai/shared-utils';
+import { expandSidoNames } from '@welfare-ai/shared-utils';
 import { RagCacheService } from './rag-cache.service';
 import { RerankerService } from './reranker.service';
 import {
@@ -80,24 +80,19 @@ type QdrantFilter = NonNullable<
  *
  * 시설 API(B554287)의 jrsdSggCd는 개편된 법정동코드를 쓴다 — 실측에서
  * 강원 51, 전북 52, 그리고 광주·전남이 합쳐진 "전남광주통합특별시" 12가
- * 나왔고, 구 코드 29/42/45/46은 한 건도 없었다. 반면 앱의 SIDO_CODES와
- * 프로필 드롭다운, 청약 공고의 Region.code는 아직 구 코드다(청약 공고
- * 실측: 11~50만 존재, 12/51/52는 0건). 코드로 join하면 그 네 지역
- * 사용자에게 시설이 0건이 된다.
+ * 나왔고, 구 코드 29/42/45/46은 한 건도 없었다. 반면 사용자 프로필에는 구
+ * 코드가 남아 있을 수 있다. 코드로 join하면 그 네 지역 사용자에게 시설이
+ * 0건이 된다.
  *
- * 그래서 이름으로 맞추고, 개편 전후 이름을 같이 넣는다. 지역 필터가 0건이면
- * 호출부가 전국으로 넓히므로, 이름이 하나도 안 맞아도 빈손이 되지는 않는다.
+ * 적재된 시도명은 전부 현행 명칭이다(실측 41,513건: 전남광주통합특별시 3,983 /
+ * 전북특별자치도 2,114 / 강원특별자치도 1,819, 구 명칭 '강원도'·'전라북도'는 0건).
+ * 그래서 코드를 개편 전후로 넓힌 뒤 현행 명칭으로만 바꾼다.
+ *
+ * 지역 필터가 0건이면 호출부가 전국으로 넓히므로, 이름이 하나도 안 맞아도
+ * 빈손이 되지는 않는다.
  */
 export function facilitySidoNames(regionCode: string | null | undefined): string[] {
-  if (!regionCode) return [];
-  const canonical = SIDO_CODES[regionCode];
-  const extra: Record<string, string[]> = {
-    '29': ['전남광주통합특별시'], // 광주광역시
-    '46': ['전남광주통합특별시'], // 전라남도
-    '42': ['강원도'], // 강원특별자치도 (개편 전 명칭)
-    '45': ['전라북도'], // 전북특별자치도 (개편 전 명칭)
-  };
-  return [...new Set([canonical, ...(extra[regionCode] ?? [])].filter(Boolean))];
+  return expandSidoNames(regionCode);
 }
 
 @Injectable()

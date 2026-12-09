@@ -25,6 +25,7 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
+import { canonicalSidoCode, getSidoName } from '@welfare-ai/shared-utils';
 
 // ── 설정 ─────────────────────────────────────────────────
 const API_KEY = getRequiredEnv('PUBLIC_DATA_API_KEY');
@@ -249,7 +250,7 @@ async function upsertToNeo4j(items: PreparedApplyhomeItem[]): Promise<void> {
   try {
     for (const { item, policyId: id, syncHash } of items) {
       if (!item.PBLANC_NO) continue;
-      const regionCode = AREA_TO_REGION_CODE[item.SUBSCRPT_AREA_CODE_NM] ?? '';
+      const regionCode = canonicalSidoCode(AREA_TO_REGION_CODE[item.SUBSCRPT_AREA_CODE_NM] ?? '');
       try {
         await session.run(
           `
@@ -294,9 +295,10 @@ async function upsertToNeo4j(items: PreparedApplyhomeItem[]): Promise<void> {
             `
             MATCH (ann:HousingAnnouncement {id: $id})
             MERGE (r:Region {code: $code})
+              SET r.name = $regionName
             MERGE (ann)-[:AVAILABLE_IN]->(r)
             `,
-            { id, code: regionCode },
+            { id, code: regionCode, regionName: getSidoName(regionCode) },
           );
         }
         // Institution 연결

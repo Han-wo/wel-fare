@@ -80,9 +80,13 @@ describe('facilitySidoNames', () => {
     expect(facilitySidoNames('46')).toEqual(['전라남도', '전남광주통합특별시']);
   });
 
-  it('강원·전북은 개편 전 명칭도 함께 돌려준다', () => {
-    expect(facilitySidoNames('42')).toEqual(['강원특별자치도', '강원도']);
-    expect(facilitySidoNames('45')).toEqual(['전북특별자치도', '전라북도']);
+  it('강원·전북은 구 코드로 들어와도 현행 명칭 하나로 맞춘다', () => {
+    // 적재된 시도명은 전부 현행 명칭이다 — 실측 41,513건에서 '강원도'·'전라북도'는
+    // 0건이었다. 개편 전 명칭을 필터에 넣는 건 아무것도 매칭하지 않는 죽은 조건이었다.
+    expect(facilitySidoNames('42')).toEqual(['강원특별자치도']);
+    expect(facilitySidoNames('45')).toEqual(['전북특별자치도']);
+    expect(facilitySidoNames('51')).toEqual(['강원특별자치도']);
+    expect(facilitySidoNames('52')).toEqual(['전북특별자치도']);
   });
 
   it('지역 미입력이면 빈 배열이다 — 필터를 걸지 않는다', () => {

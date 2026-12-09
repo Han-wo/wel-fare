@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
+import { expandSidoCodes } from '@welfare-ai/shared-utils';
 import { Policy } from './entities/policy.entity';
 
 const CATEGORY_GROUP_PATTERNS = {
@@ -66,7 +67,24 @@ export class PoliciesService {
       }
     }
     if (status) qb.andWhere('p.status = :status', { status });
-    if (sidoCode) qb.andWhere(':sidoCode = ANY(p.sidoCodes) OR \'ALL\' = ANY(p.sidoCodes)', { sidoCode });
+    if (sidoCode) {
+      // 괄호가 필수다 — TypeORM은 문자열 조건을 감싸지 않으므로 AND/OR를 한 줄에
+      // 쓰면 SQL 우선순위상 (앞의 모든 조건 AND 지역) OR ('ALL' 포함)이 되어,
+      // 지역을 고르는 순간 카테고리·상태·검색어 필터가 전부 무력화된다.
+      //
+      // 코드 비교는 expandSidoCodes()를 거친다. 상류가 소스마다 개편 전·후
+      // 코드를 섞어 주기 때문에(예: 광주는 29가 아니라 통합 코드 12로 적재)
+      // 한 코드만 비교하면 해당 지역 정책이 통째로 빠진다.
+      qb.andWhere(
+        new Brackets((regionQb) => {
+          regionQb
+            .where('p.sidoCodes && :sidoCodes::text[]', {
+              sidoCodes: expandSidoCodes(sidoCode),
+            })
+            .orWhere("'ALL' = ANY(p.sidoCodes)");
+        }),
+      );
+    }
     if (q?.trim()) {
       const search = `%${q.trim()}%`;
       qb.andWhere(

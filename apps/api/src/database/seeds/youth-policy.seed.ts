@@ -27,6 +27,7 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
+import { canonicalSidoCode, getSidoName } from '@welfare-ai/shared-utils';
 import {
   closePolicySyncDataSource,
   syncPoliciesToPostgres,
@@ -444,7 +445,13 @@ async function upsertToNeo4j(policies: PreparedYouthPolicy[]): Promise<void> {
       mclsfNm: p.mclsfNm ?? '',
       syncHash,
       themes,
-      regionCodes: extractSidoCodes(p.zipCd).slice(0, 10),
+      // code와 name을 함께 쓴다 — Region 노드를 code로만 MERGE하면 name이 비어
+      // 있어서, 이름으로 적재하는 다른 시더가 같은 지역에 별도 노드를 만든다.
+      regions: extractSidoCodes(p.zipCd)
+        .slice(0, 10)
+        .map((code) => canonicalSidoCode(code))
+        .filter((code) => getSidoName(code) !== '알 수 없음') // 'ALL' 같은 비지역 코드 제외
+        .map((code) => ({ code, name: getSidoName(code) })),
     };
   });
 
@@ -470,8 +477,9 @@ async function upsertToNeo4j(policies: PreparedYouthPolicy[]): Promise<void> {
         MERGE (th:Theme {name: theme})
         MERGE (pol)-[:HAS_THEME]->(th)
       )
-      FOREACH (code IN row.regionCodes |
-        MERGE (r:Region {code: code})
+      FOREACH (reg IN row.regions |
+        MERGE (r:Region {code: reg.code})
+          SET r.name = reg.name
         MERGE (pol)-[:AVAILABLE_IN]->(r)
       )
       `,
