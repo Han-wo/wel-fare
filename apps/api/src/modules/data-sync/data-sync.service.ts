@@ -650,7 +650,10 @@ export class DataSyncService {
       ['exec', 'ts-node', '-r', 'dotenv/config', '--transpile-only', scriptPath],
       {
         cwd: this.appDir,
-        env: { ...process.env },
+        // 자식 시더에게 "이 실행은 이미 로그가 있다"고 알린다. 알려주지 않으면
+        // 시더의 recordSeedRun이 자기 줄을 또 써서, 실행마다 CRON 한 줄과
+        // 카운트가 빈 CLI 한 줄이 같은 시각에 쌓였다.
+        env: { ...process.env, WELFARE_SEED_RUN_ID: runId },
         stdio: ['ignore', 'pipe', 'pipe'],
         // 별도 process group으로 띄워 dev-watch가 부모(API)에 SIGTERM을 보내도
         // 자식 시드 프로세스에 전파되지 않게 한다. unref()로 부모 이벤트 루프와도 분리.

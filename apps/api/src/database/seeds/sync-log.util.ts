@@ -30,6 +30,16 @@ export async function recordSeedRun(
   }
 
   const finishedAt = new Date();
+
+  // 오케스트레이터(/admin/sync, 야간 CRON)가 자식 프로세스로 띄운 실행은
+  // 부모가 이미 그 실행의 로그 행을 들고 진행률·카운트까지 갱신한다. 여기서
+  // 또 쓰면 실행마다 두 줄이 되고, 그중 CLI 줄은 카운트가 전부 비어 있어
+  // /admin/sync 목록과 캐시 버전 조회를 흐린다.
+  if (process.env.WELFARE_SEED_RUN_ID) {
+    if (failure) throw failure;
+    return;
+  }
+
   try {
     await writeLog({
       seedKey,
