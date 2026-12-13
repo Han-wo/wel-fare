@@ -143,6 +143,9 @@ services:
       # 보조금24는 공공데이터포털에서 데이터셋별로 활용신청을 따로 받는다.
       # PUBLIC_DATA_API_KEY로 폴백하면 권한이 없어 -401이 나므로 별도 키를 받는다.
       GOV24_API_KEY: ${GOV24_API_KEY:-}
+      # LH 청약센터는 별도 활용신청 키를 쓴다. 전달하지 않으면 GOV24 키로
+      # 폴백하다가 권한 없음(-401)으로 LH 공고 수집이 통째로 빈다.
+      LH_API_KEY: ${LH_API_KEY:-}
       # 웹푸시(VAPID). 미설정이면 푸시만 꺼지고 인앱 알림은 정상 동작한다.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
@@ -202,13 +205,22 @@ services:
       NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL:-http://localhost:3001}
       NEXT_PUBLIC_APP_URL: ${WEB_URL:-http://localhost:3000}
     ports:
-      - "3000:3000"
+      # Caddy가 TLS 종단으로 앞단에 서므로 호스트 루프백에만 바인딩한다.
+      # 그대로 0.0.0.0:3000에 열어두면 http로 우회 접근이 가능해진다.
+      - "127.0.0.1:3000:3000"
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -O /dev/null -q http://localhost:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   # ── Reverse proxy (TLS 종단) ────────────────────────────────────────────────
-  # Vercel(https) 프론트가 API를 호출하려면 API도 https여야 한다(mixed content).
+  # 웹과 API를 한 도메인에서 서빙한다. /api/v1/* 는 api로, 나머지는 web으로
+  # 보낸다(경로 분기 근거는 Caddyfile 주석 참고).
   # DOMAIN에 대해 Let's Encrypt 인증서를 자동 발급·갱신한다.
   caddy:
     <<: *common
@@ -225,6 +237,8 @@ services:
       - caddy_config:/config
     depends_on:
       api:
+        condition: service_healthy
+      web:
         condition: service_healthy
 
 volumes:

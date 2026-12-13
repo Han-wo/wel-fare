@@ -1,5 +1,9 @@
 # 배포 가이드 (Vercel + Railway)
 
+> ⚠️ 현재 채택한 구성은 **Oracle Always Free 단일 호스트**다 — `docs/deployment-oracle.md`를 본다.
+> 이 문서는 Vercel + Railway로 가는 대안 경로를 남겨둔 것이고, 내용은 2026-07 기준이라
+> 임베딩 공급자(OpenAI→Voyage) 같은 이후 변경이 반영돼 있지 않다.
+
 기준일: 2026-07-06
 
 AWS 이전 단계의 "간편 배포" 구성. 모노레포에서 프론트/백엔드를 각각 push 트리거로 자동 배포한다.
