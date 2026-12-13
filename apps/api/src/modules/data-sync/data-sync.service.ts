@@ -159,6 +159,11 @@ export class DataSyncService {
   private readonly collection: string;
   private readonly appDir: string;
   private readonly seedDir: string;
+  /**
+   * 시드를 무엇으로 띄울지. 개발은 src의 .ts를 ts-node로, 프로덕션은 컴파일된
+   * dist의 .js를 node로 돌린다 — 프로덕션 이미지에는 src도 pnpm도 ts-node도 없다.
+   */
+  private readonly seedRuntime: 'ts-node' | 'dist';
 
   constructor(
     private readonly config: ConfigService,
@@ -179,13 +184,47 @@ export class DataSyncService {
     );
     this.collection = config.get('QDRANT_COLLECTION', 'welfare_policies');
 
+    // 시드 위치·실행기는 실행 형태마다 다르다. 개발은 src의 .ts를 ts-node로,
+    // 프로덕션 이미지는 컴파일된 dist의 .js를 node로 돌려야 한다.
+    //
+    // 판별 기준이 "src/가 있는가"가 아니라 "ts-node를 해석할 수 있는가"인 이유:
+    // pnpm deploy --prod 결과물에는 src/도 그대로 복사돼 들어간다(실측: 이미지
+    // 안에 src/database/seeds/*.ts 21개 존재). 반면 devDependency인 ts-node는
+    // 빠진다. src 유무로 고르면 프로덕션에서 ts-node 경로를 택해 그대로 실패한다.
     const cwd = process.cwd();
-    const packageRoot = existsSync(path.resolve(cwd, 'src/database/seeds'))
-      ? cwd
-      : path.resolve(cwd, 'apps/api');
+    const tsDir = (root: string) => path.resolve(root, 'src/database/seeds');
+    const distDir = (root: string) => path.resolve(root, 'dist/database/seeds');
+    const packageRoot =
+      [cwd, path.resolve(cwd, 'apps/api')].find(
+        (root) => existsSync(tsDir(root)) || existsSync(distDir(root)),
+      ) ?? cwd;
 
     this.appDir = packageRoot;
-    this.seedDir = path.resolve(packageRoot, 'src/database/seeds');
+
+    const canRunTypeScript = (() => {
+      try {
+        require.resolve('ts-node', { paths: [packageRoot] });
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+
+    if (canRunTypeScript && existsSync(tsDir(packageRoot))) {
+      this.seedDir = tsDir(packageRoot);
+      this.seedRuntime = 'ts-node';
+    } else {
+      this.seedDir = distDir(packageRoot);
+      this.seedRuntime = 'dist';
+    }
+
+    if (!existsSync(this.seedDir)) {
+      this.logger.error(
+        `시드 디렉터리를 찾지 못했습니다: ${this.seedDir} — 동기화가 전부 실패합니다.`,
+      );
+    } else {
+      this.logger.log(`시드 실행 방식: ${this.seedRuntime} (${this.seedDir})`);
+    }
   }
 
   @Cron('0 2 * * *', { name: 'daily-data-sync', timeZone: 'Asia/Seoul' })
@@ -644,10 +683,19 @@ export class DataSyncService {
       graphTotal: null,
     });
 
-    const scriptPath = path.join(this.seedDir, seed.script);
+    // 프로덕션에서는 'pnpm'이 PATH에 없고 ts-node는 devDependency라 빠져 있다.
+    // 같은 명령을 그대로 쓰면 매일 밤 12개 시드가 전부 ENOENT로 죽는다.
+    const scriptPath = path.join(
+      this.seedDir,
+      this.seedRuntime === 'dist' ? seed.script.replace(/\.ts$/, '.js') : seed.script,
+    );
+    const [command, commandArgs]: [string, string[]] =
+      this.seedRuntime === 'dist'
+        ? [process.execPath, ['-r', 'dotenv/config', scriptPath]]
+        : ['pnpm', ['exec', 'ts-node', '-r', 'dotenv/config', '--transpile-only', scriptPath]];
     const child = spawn(
-      'pnpm',
-      ['exec', 'ts-node', '-r', 'dotenv/config', '--transpile-only', scriptPath],
+      command,
+      commandArgs,
       {
         cwd: this.appDir,
         // 자식 시더에게 "이 실행은 이미 로그가 있다"고 알린다. 알려주지 않으면

@@ -11,7 +11,9 @@ const AppDataSource = new DataSource({
   type: 'postgres',
   url: getRequiredEnv('DATABASE_URL'),
   synchronize: true,
-  entities: [__dirname + '/../../modules/**/entities/*.entity.ts'],
+  // {ts,js} 둘 다 봐야 한다 — 컴파일된 dist에서 실행하면 .ts 글롭은 하나도 못 찾아
+  //  No metadata for "users" was found 로 죽는다(다른 데이터소스는 전부 {ts,js}다).
+  entities: [__dirname + '/../../modules/**/entities/*.entity.{ts,js}'],
   logging: false,
 });
 
