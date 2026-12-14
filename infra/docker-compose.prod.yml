@@ -32,7 +32,8 @@ services:
 
   neo4j:
     <<: *common
-    image: neo4j:5-community
+    # 덤프/적재는 메이저가 같아야 한다. 로컬이 5.26.x라 LTS 라인에 고정한다.
+    image: neo4j:5.26-community
     container_name: welfare_neo4j
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
@@ -40,6 +41,9 @@ services:
       NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
       NEO4J_dbms_memory_heap_initial__size: "512m"
       NEO4J_dbms_memory_heap_max__size: "2G"
+      # 트랜잭션 로그 보존. 기본값이 사실상 무제한이라 로그가 스토어보다
+      # 커진다(실측: 스토어 100MB에 로그 514MB). 복구 시점 확보엔 2일이면 충분하다.
+      NEO4J_db_tx__log_rotation_retention__policy: "2 days"
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
@@ -52,7 +56,9 @@ services:
 
   qdrant:
     <<: *common
-    image: qdrant/qdrant:latest
+    # 로컬(1.18.2)에서 뜬 스냅샷을 그대로 올리므로 버전을 고정한다.
+    # :latest 로 두면 재배포 때 조용히 올라가 스냅샷 적재가 깨질 수 있다.
+    image: qdrant/qdrant:v1.18.2
     container_name: welfare_qdrant
     volumes:
       - qdrant_data:/qdrant/storage
