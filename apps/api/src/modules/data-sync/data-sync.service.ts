@@ -8,7 +8,7 @@ import * as path from 'path';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, type EntityManager } from 'typeorm';
 import {
   DataSyncLog,
   type DataSyncStatus,
@@ -58,6 +58,13 @@ const ERROR_SUMMARY_PATTERNS: readonly RegExp[] = [
   // 6) 그 외 실패 표현
   /(command failed|exception|실패)/i,
 ];
+
+/**
+ * 동기화 시작 구간을 감싸는 Postgres advisory lock 키.
+ * 트랜잭션 스코프(pg_try_advisory_xact_lock)라 커밋·롤백 시 자동 해제된다 —
+ * 세션 스코프를 쓰면 TypeORM 풀이 커넥션을 돌려쓰는 탓에 해제 주체를 잃는다.
+ */
+const SYNC_CLAIM_LOCK_KEY = 831_4477;
 
 const STALE_RUN_THRESHOLD_MS = 30 * 60 * 1000; // 30분 무응답 시 stale 처리
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 자식 동작 중 30초마다 updatedAt 갱신
@@ -262,8 +269,12 @@ export class DataSyncService {
   }
 
   async startSync(trigger: DataSyncTrigger = 'MANUAL'): Promise<SyncStartResult> {
-    const activeRunId = await this.getActiveRunId();
-    if (activeRunId) {
+    // 오래 매달린 RUNNING·PENDING을 먼저 정리한다(락 밖에서 해도 되는 청소).
+    await this.clearStaleActiveRuns();
+
+    const runId = randomUUID();
+    const { claimed, activeRunId } = await this.claimRun(runId, trigger, SYNC_SEEDS);
+    if (!claimed) {
       return {
         success: false,
         message: '이미 동기화 진행 중입니다.',
@@ -271,11 +282,8 @@ export class DataSyncService {
       };
     }
 
-    const runId = randomUUID();
     this.isSyncing = true;
     this.currentRunId = runId;
-
-    await this.createRunLogs(runId, trigger, SYNC_SEEDS);
 
     void this.executeRun(runId, trigger, SYNC_SEEDS);
 
@@ -287,15 +295,6 @@ export class DataSyncService {
   }
 
   async startSeed(seedKey: string, trigger: DataSyncTrigger = 'SEED'): Promise<SyncStartResult> {
-    const activeRunId = await this.getActiveRunId();
-    if (activeRunId) {
-      return {
-        success: false,
-        message: '이미 동기화 진행 중입니다.',
-        runId: activeRunId,
-      };
-    }
-
     const seed = SYNC_SEEDS.find((item) => item.key === seedKey);
     if (!seed) {
       return {
@@ -305,11 +304,20 @@ export class DataSyncService {
       };
     }
 
+    await this.clearStaleActiveRuns();
+
     const runId = randomUUID();
+    const { claimed, activeRunId } = await this.claimRun(runId, trigger, [seed]);
+    if (!claimed) {
+      return {
+        success: false,
+        message: '이미 동기화 진행 중입니다.',
+        runId: activeRunId,
+      };
+    }
+
     this.isSyncing = true;
     this.currentRunId = runId;
-
-    await this.createRunLogs(runId, trigger, [seed]);
 
     void this.executeRun(runId, trigger, [seed]);
 
@@ -609,14 +617,64 @@ export class DataSyncService {
     });
   }
 
+  /**
+   * "진행 중인 실행이 없으면 내 실행을 등록한다"를 원자적으로 처리한다.
+   *
+   * 왜 필요한가: 예전에는 getActiveRunId()로 확인한 뒤 createRunLogs()로 등록했는데,
+   * 그 사이에 틈이 있어서 두 호출이 동시에 들어오면 둘 다 "없음"을 보고 통과했다.
+   * 실측(12-13 16:09:22): runId가 다른 CRON 실행 두 개가 같은 초에 시작돼 7개
+   * 시드가 중복으로 돌았다. 공공데이터는 일일 호출 한도가 있어서 중복 실행은
+   * 그날 치 쿼터를 두 배로 태운다.
+   *
+   * 확인과 등록을 한 트랜잭션에 넣고 advisory lock으로 감싼다. 등록만 커밋되면
+   * 그 뒤 들어오는 호출은 PENDING 행을 보고 스스로 물러나므로, 락은 이 짧은
+   * 구간만 지키면 된다. 락을 못 잡으면(= 다른 호출이 바로 지금 등록 중이면)
+   * 기다리지 않고 바로 물러난다.
+   */
+  private async claimRun(
+    runId: string,
+    trigger: DataSyncTrigger,
+    seeds: readonly SyncSeedConfig[],
+  ): Promise<{ claimed: boolean; activeRunId: string | null }> {
+    return this.logRepo.manager.transaction(async (manager) => {
+      const [{ locked }] = (await manager.query('SELECT pg_try_advisory_xact_lock($1) AS locked', [
+        SYNC_CLAIM_LOCK_KEY,
+      ])) as [{ locked: boolean }];
+
+      if (!locked) {
+        const active = await this.findActiveRunId(manager);
+        return { claimed: false, activeRunId: active };
+      }
+
+      const active = await this.findActiveRunId(manager);
+      if (active) return { claimed: false, activeRunId: active };
+
+      await this.createRunLogs(runId, trigger, seeds, manager);
+      return { claimed: true, activeRunId: null };
+    });
+  }
+
+  /** 진행 중(RUNNING·PENDING) 실행의 runId. 트랜잭션 안에서 쓰려고 manager를 받는다. */
+  private async findActiveRunId(manager: EntityManager): Promise<string | null> {
+    const rows = (await manager.query(
+      `SELECT "runId" FROM data_sync_logs
+        WHERE status IN ('RUNNING', 'PENDING')
+        ORDER BY "startedAt" DESC
+        LIMIT 1`,
+    )) as Array<{ runId: string }>;
+    return rows[0]?.runId ?? null;
+  }
+
   private async createRunLogs(
     runId: string,
     trigger: DataSyncTrigger,
     seeds: readonly SyncSeedConfig[],
+    manager?: EntityManager,
   ) {
+    const repo = manager ? manager.getRepository(DataSyncLog) : this.logRepo;
     const now = new Date();
     const logs = seeds.map((seed, orderIndex) =>
-      this.logRepo.create({
+      repo.create({
         runId,
         seedKey: seed.key,
         seedName: seed.name,
@@ -629,7 +687,7 @@ export class DataSyncService {
       }),
     );
 
-    await this.logRepo.save(logs);
+    await repo.save(logs);
   }
 
   private async executeRun(
