@@ -81,7 +81,11 @@ do_dump() {
   done
 
   # 3) Neo4j — 커뮤니티 에디션은 온라인 덤프를 지원하지 않는다. 잠깐 멈춘다.
-  #    (개발 API가 그래프를 못 읽는 시간이 수십 초 생긴다)
+  #    실측(2026-12-14): 중단 13초, 덤프 53MB(스토어 355MiB에서 압축),
+  #    재기동 후 헬시까지 3초. 적재본과 원본이 노드 105,861 / 관계 156,086 /
+  #    인덱스 13 / 제약 11 까지 전부 일치하는 것을 확인했다.
+  #    덤프를 뜨는 컨테이너(5.26.35)와 스토어를 만든 쪽(5.26.27)의 패치가
+  #    달라도 적재된다 — 메이저·마이너만 맞으면 된다.
   local vol
   vol=$(volume_of "$NEO4J_CONTAINER" /data)
   [ -n "$vol" ] || die "Neo4j /data 볼륨을 찾지 못했습니다."
@@ -176,8 +180,9 @@ case "${1:-}" in
   bash scripts/migrate-data-to-vm.sh dump [출력디렉터리]   # 맥에서
   bash scripts/migrate-data-to-vm.sh restore <디렉터리>    # VM에서
 
-실측(2026-12-14): Postgres 14MB + Qdrant 899MB + Neo4j ~60MB ≈ 0.95GB
+실측(2026-12-14): Postgres 14MB + Qdrant 899MB + Neo4j 53MB = 966MB
 (Neo4j /data 614MB 중 514MB는 트랜잭션 로그라 덤프에 안 들어간다)
+덤프·복원 모두 실제로 돌려 원본과 일치를 확인했다.
 EOF
      exit 1 ;;
 esac
