@@ -31,6 +31,34 @@ const SYNC_SEEDS = [
   { key: 'applyhome-stat', name: '청약 통계', script: 'applyhome-stat.seed.ts' },
 ] as const;
 
+/**
+ * 에러 요약에서 걸러낼 "객체 덤프" 줄. 값이 함수·객체 참조이거나 닫는 괄호뿐인
+ * 줄은 원인을 담고 있지 않다. 이게 없으면 axios 설정 덤프의 속성 줄이 선택된다.
+ */
+const DUMP_NOISE =
+  /^(?:[\w$]+|\[?Symbol\([^)]*\)\]?|'[^']*'):\s*(?:\[(?:Function|Object|Array|Getter|Setter|Circular)|undefined|null|\{\}|\[\]|true|false|\d+)\s*,?$|^[[\]{}(),]+$/;
+
+/**
+ * 진짜 원인일 가능성이 높은 순서. 앞에서 걸리면 거기서 멈춘다.
+ * 바깥 에러("중앙부처 복지서비스 수집 실패")보다 뿌리 원인("ENOTFOUND
+ * apis.data.go.kr")이 먼저다 — 어느 시드가 죽었는지는 seedName에 이미 있고,
+ * 운영자가 알림을 보고 판단해야 하는 건 "왜"다.
+ */
+const ERROR_SUMMARY_PATTERNS: readonly RegExp[] = [
+  // 1) 뿌리 원인 (cause: Error: ...)
+  /^cause:\s*(?:[A-Z]\w*)?Error:\s+\S/i,
+  // 2) 네트워크·DNS 계열 코드
+  /\b(?:ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|EPIPE|ERR_[A-Z_]+)\b/,
+  // 3) 키·권한·환경변수
+  /(authenticationerror|incorrect api key|invalid_api_key|SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|missing required environment variable|가 없습니다)/i,
+  // 4) 호출 한도
+  /(LIMITED_NUMBER_OF_SERVICE_REQUESTS|요청 제한|일일 (?:호출 )?한도)/i,
+  // 5) 던져진 에러의 메시지
+  /(?:^|\b)(?:[A-Z]\w*)?Error:\s+\S/,
+  // 6) 그 외 실패 표현
+  /(command failed|exception|실패)/i,
+];
+
 const STALE_RUN_THRESHOLD_MS = 30 * 60 * 1000; // 30분 무응답 시 stale 처리
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 자식 동작 중 30초마다 updatedAt 갱신
 
@@ -735,7 +763,7 @@ export class DataSyncService {
             graphTotal: progress.graphTotal ?? null,
             skippedCount: progress.skippedCount ?? null,
             stdout: this.trimOutput(stdout),
-            stderr: this.trimOutput(stderr) || null,
+            stderr: this.trimStderr(stderr) || null,
           };
           const signature = JSON.stringify(patch);
           if (signature === lastPersistSignature) return;
@@ -1042,7 +1070,7 @@ export class DataSyncService {
       success: true,
       summary,
       stdout: this.trimOutput(stdout),
-      stderr: this.trimOutput(stderr),
+      stderr: this.trimStderr(stderr),
       vectorCount: this.extractLastCount(output, '벡터'),
       graphCount: this.extractLastCount(output, '그래프'),
       skippedCount: this.extractLastCount(output, '스킵'),
@@ -1074,6 +1102,28 @@ export class DataSyncService {
     return trimmed.length <= maxLength ? trimmed : trimmed.slice(-maxLength);
   }
 
+  /**
+   * stderr 전용 보관. stdout과 달리 뒤가 아니라 앞을 남겨야 한다.
+   * 던져진 에러의 메시지와 스택은 맨 위에 있고 그 뒤로 axios가 요청 설정 객체를
+   * 통째로 덤프하기 때문에, tail만 남기면 원인이 통째로 날아간다. 실측: 12-13
+   * 실패 기록의 저장본이 6,001자 전부 Agent·Symbol 덤프였고 Error도 cause도 없었다.
+   * 앞뒤를 함께 남겨 중간만 생략한다 — cause는 덤프 끝에 붙는 경우가 있다.
+   */
+  private trimStderr(value: string, maxLength = 6000) {
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    if (trimmed.length <= maxLength) return trimmed;
+
+    const headLength = Math.floor(maxLength * 0.7);
+    const tailLength = maxLength - headLength;
+    const omitted = trimmed.length - headLength - tailLength;
+    return [
+      trimmed.slice(0, headLength),
+      `\n… (가운데 ${omitted.toLocaleString('ko-KR')}자 생략) …\n`,
+      trimmed.slice(-tailLength),
+    ].join('');
+  }
+
   private mergeOutput(base: string, extra: string) {
     return this.trimOutput([base, extra].filter(Boolean).join('\n'));
   }
@@ -1091,11 +1141,30 @@ export class DataSyncService {
     const lines = stderr
       .split('\n')
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter((line) => !DUMP_NOISE.test(line));
 
-    return lines.find((line) => /(authenticationerror|incorrect api key|invalid_api_key|missing required environment variable|command failed|(^|\b)error(\b|:)|exception)/i.test(line))
-      ?? lines.at(-1)
-      ?? '실행 중 오류가 발생했습니다.';
+    // 우선순위대로 찾는다. 예전에는 /error/i 첫 매치를 집었는데, axios가 실패하면
+    // 요청 설정 객체를 통째로 덤프하고 거기에 "error: [Function: handleRequestError],"
+    // 라는 속성 줄이 들어 있어서 그게 먼저 걸렸다. 실측(12-13 야간 동기화 실패 14건):
+    // 저장된 요약이 전부 "error: [Function: handleRequestError]," 였고, 진짜 원인인
+    // "getaddrinfo ENOTFOUND apis.data.go.kr"은 170번째 줄에 있었다.
+    // 운영자 알림에 그대로 실려 나가는 문장이라 원인을 못 담으면 알림이 무의미하다.
+    for (const pattern of ERROR_SUMMARY_PATTERNS) {
+      const hit = lines.find((line) => pattern.test(line));
+      if (hit) return this.tidyErrorLine(hit);
+    }
+
+    const last = lines.at(-1);
+    return last ? this.tidyErrorLine(last) : '실행 중 오류가 발생했습니다.';
+  }
+
+  /** 덤프에서 주운 줄을 사람이 읽을 형태로 다듬는다. */
+  private tidyErrorLine(line: string) {
+    return line
+      .replace(/^(?:cause|error|err|reason):\s*/i, '')
+      .replace(/,$/, '')
+      .slice(0, 300);
   }
 
   private async getActiveRunId() {
