@@ -15,6 +15,8 @@ set -uo pipefail
 
 SRC="${1:?사용법: $0 <로컬파일> <user@host> [원격디렉터리]}"
 HOST="${2:?사용법: $0 <로컬파일> <user@host> [원격디렉터리]}"
+# 원격 경로는 원격 셸이 펼치도록 따옴표 없이 넘긴다(~ 를 쓰려면 이래야 한다).
+# 그래서 공백이 든 경로·파일명은 지원하지 않는다.
 REMOTE_DIR="${3:-.}"
 TRIES="${TRIES:-60}"
 
@@ -26,21 +28,21 @@ SSH=(ssh -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=15)
 
 echo "→ $HOST:$DST  ($TOTAL 바이트)"
 for i in $(seq 1 "$TRIES"); do
-  have="$("${SSH[@]}" "$HOST" "stat -c %s '$DST' 2>/dev/null || echo 0")" || have=0
+  have="$("${SSH[@]}" "$HOST" "stat -c %s $DST 2>/dev/null || echo 0")" || have=0
   have="${have//[^0-9]/}"; : "${have:=0}"
   printf '[%2d] %d / %d  (%d%%)\n' "$i" "$have" "$TOTAL" "$(( have * 100 / TOTAL ))"
   [ "$have" -ge "$TOTAL" ] && break
   # 서버가 더 많이 가지고 있으면 앞부분이 아니다 — 지우고 처음부터.
   if [ "$have" -gt "$TOTAL" ]; then
     echo "    원격 파일이 더 큽니다. 지우고 처음부터 보냅니다."
-    "${SSH[@]}" "$HOST" "rm -f '$DST'"; continue
+    "${SSH[@]}" "$HOST" "rm -f $DST"; continue
   fi
-  tail -c +$((have + 1)) "$SRC" | "${SSH[@]}" "$HOST" "cat >> '$DST'" \
+  tail -c +$((have + 1)) "$SRC" | "${SSH[@]}" "$HOST" "cat >> $DST" \
     || echo "    …끊김. 이어서 재시도"
 done
 
 local_md5="$(md5 -q "$SRC" 2>/dev/null || md5sum "$SRC" | cut -d' ' -f1)"
-remote_md5="$("${SSH[@]}" "$HOST" "md5sum '$DST' | cut -d' ' -f1")"
+remote_md5="$("${SSH[@]}" "$HOST" "md5sum $DST | cut -d' ' -f1")"
 if [ "$local_md5" = "$remote_md5" ]; then
   echo "✓ 전송 완료, md5 일치 ($local_md5)"
 else

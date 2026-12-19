@@ -1,0 +1,38 @@
+# 8GB 박스에서 다른 서비스와 같이 살 때 쓰는 상한 오버레이.
+#
+# 왜 필요한가 — instB(7,913MB)에서 기본 상한을 그대로 쓰면 전부 상한까지 찼을 때
+# 호스트를 넘긴다:
+#   welfare 5,480 + preuser-bot 1,500 + 나머지(travel-ja·multagi·caddy) 685
+#   + OS 500 = 8,165MB  >  7,913MB
+# 이 오버레이를 쓰면 4,660 + 1,500 + 685 + 500 = 7,345MB 로 들어간다.
+# 데이터가 작아서 조여도 성능 손해가 거의 없다 — Postgres 14MB, Neo4j 스토어
+# 355MiB, Qdrant 4.1만 포인트(int8 양자화).
+#
+# 16GB로 올라가면 이 오버레이를 빼면 된다(기본값이 더 넉넉하다).
+#
+#   SERVICES="postgres redis neo4j qdrant api web" \
+#   COMPOSE_EXTRA=infra/docker-compose.small-box.yml \
+#   NO_BUILD=1 bash scripts/deploy-oracle.sh up
+
+services:
+  neo4j:
+    mem_limit: 1600m
+    environment:
+      # 힙+페이지캐시+JVM 오버헤드가 mem_limit을 넘으면 컨테이너가 OOM으로 죽는다.
+      # 768 + 384 + 약 300 = 1,452MB 로 1,600m 안에 둔다.
+      # 페이지캐시 384m이면 스토어(355MiB) 전체가 여전히 캐시에 올라간다.
+      NEO4J_server_memory_heap_initial__size: "384m"
+      NEO4J_server_memory_heap_max__size: "768m"
+      NEO4J_server_memory_pagecache_size: "384m"
+  api:
+    mem_limit: 900m
+  qdrant:
+    mem_limit: 700m
+  # redis는 --maxmemory 512mb 로 돌아간다. 상한을 그 아래로 내리면
+  # 자체 축출이 돌기 전에 컨테이너가 먼저 죽는다.
+  redis:
+    mem_limit: 640m
+  web:
+    mem_limit: 500m
+  postgres:
+    mem_limit: 320m
