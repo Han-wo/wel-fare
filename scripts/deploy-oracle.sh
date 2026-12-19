@@ -9,6 +9,9 @@
 #   bash scripts/deploy-oracle.sh update   # git pull + api·web 재빌드 (평상시 배포)
 #   bash scripts/deploy-oracle.sh logs     # 로그 따라가기
 #   bash scripts/deploy-oracle.sh check    # 헬스체크
+#
+# 이미지를 Mac에서 구워 온 경우(scripts/build-images-on-mac.sh) NO_BUILD=1을 붙인다.
+#   NO_BUILD=1 bash scripts/deploy-oracle.sh up
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,11 +63,20 @@ derive_urls() {
   done
 }
 
+# Mac에서 구운 이미지를 docker load로 올려둔 경우 VM에서 다시 빌드하면 안 된다.
+# 6~8GB 박스에서 Next.js 빌드는 돌아가던 컨테이너까지 같이 죽인다.
+#   NO_BUILD=1 bash scripts/deploy-oracle.sh up
+BUILD_FLAG=(--build)
+if [ "${NO_BUILD:-}" = "1" ]; then
+  BUILD_FLAG=()
+  echo "  NO_BUILD=1 — 빌드를 건너뛰고 이미 적재된 이미지를 씁니다."
+fi
+
 case "${1:-up}" in
   up)
     require_env
     derive_urls
-    dc up -d --build "${SERVICES[@]}"
+    dc up -d "${BUILD_FLAG[@]}" "${SERVICES[@]}"
     echo "✓ 기동 완료. 마이그레이션은 entrypoint가 자동 실행합니다."
     echo "  로그: bash scripts/deploy-oracle.sh logs"
     ;;
@@ -72,7 +84,7 @@ case "${1:-up}" in
     require_env
     derive_urls
     git -C "$REPO_ROOT" pull
-    dc up -d --build api web
+    dc up -d "${BUILD_FLAG[@]}" api web
     echo "✓ 재배포 완료 (api, web)"
     ;;
   logs) dc logs -f api web caddy ;;
