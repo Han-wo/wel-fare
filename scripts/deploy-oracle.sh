@@ -23,11 +23,13 @@ COMPOSE_FILE="$REPO_ROOT/infra/docker-compose.prod.yml"
 #   NO_BUILD=1 bash scripts/deploy-oracle.sh up
 read -r -a SERVICES <<<"${SERVICES:-postgres redis neo4j qdrant api web caddy}"
 
+# COMPOSE_EXTRA는 공백으로 구분해 여러 개를 넘길 수 있다. instB처럼
+# "공용 Caddy 뒤 + 8GB 박스"면 두 개를 같이 얹어야 한다.
 COMPOSE_ARGS=(-f "$COMPOSE_FILE")
-if [ -n "${COMPOSE_EXTRA:-}" ]; then
-  [ -f "$REPO_ROOT/$COMPOSE_EXTRA" ] || { echo "✗ $COMPOSE_EXTRA 없음"; exit 1; }
-  COMPOSE_ARGS+=(-f "$REPO_ROOT/$COMPOSE_EXTRA")
-fi
+for _extra in ${COMPOSE_EXTRA:-}; do
+  [ -f "$REPO_ROOT/$_extra" ] || { echo "✗ $_extra 없음"; exit 1; }
+  COMPOSE_ARGS+=(-f "$REPO_ROOT/$_extra")
+done
 
 dc() { docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" "$@"; }
 

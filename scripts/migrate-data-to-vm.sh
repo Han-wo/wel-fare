@@ -21,6 +21,13 @@
 set -euo pipefail
 
 COMPOSE_FILE="infra/docker-compose.prod.yml"
+# 프로덕션 컴포즈는 비밀번호를 .env.prod에서 읽는다. --env-file 없이 올리면
+# POSTGRES_PASSWORD 등이 빈 값이 되어 복원이 엉뚱한 데서 깨진다.
+ENV_FILE="${ENV_FILE:-infra/.env.prod}"
+# 공백으로 구분한 추가 오버레이. 복원에는 보통 restore(Qdrant 포트 개방)와
+# 박스 크기에 맞는 상한 오버레이를 같이 넘긴다.
+#   COMPOSE_EXTRA="infra/docker-compose.small-box.yml infra/docker-compose.restore.yml"
+COMPOSE_EXTRA="${COMPOSE_EXTRA:-}"
 PG_CONTAINER="welfare_postgres"
 QDRANT_CONTAINER="welfare_qdrant"
 NEO4J_CONTAINER="welfare_neo4j"
@@ -123,7 +130,15 @@ do_restore() {
   # api를 띄우기 전에 복원해야 한다. api 엔트리포인트가 마이그레이션과 관리자
   # 시드를 돌리기 때문에, 먼저 띄우면 복원과 스키마가 충돌한다.
   log "데이터 저장소만 기동 (api/web 제외)"
-  docker compose -f "$COMPOSE_FILE" up -d postgres neo4j qdrant redis
+  local -a cargs=()
+  [ -f "$ENV_FILE" ] && cargs+=(--env-file "$ENV_FILE")
+  cargs+=(-f "$COMPOSE_FILE")
+  local extra
+  for extra in $COMPOSE_EXTRA; do
+    [ -f "$extra" ] || die "$extra 가 없습니다."
+    cargs+=(-f "$extra")
+  done
+  docker compose "${cargs[@]}" up -d postgres neo4j qdrant redis
 
   log "헬스체크 대기..."
   for _ in $(seq 60); do
