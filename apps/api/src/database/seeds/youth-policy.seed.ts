@@ -27,7 +27,7 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
-import { canonicalSidoCode, getSidoName } from '@welfare-ai/shared-utils';
+import { canonicalSidoCode, getSidoName, sidoCodeFromOrgName } from '@welfare-ai/shared-utils';
 import {
   closePolicySyncDataSource,
   syncPoliciesToPostgres,
@@ -206,6 +206,33 @@ function extractSidoCodes(zipCd?: string): string[] {
   return [...new Set(codes)];
 }
 
+/**
+ * zipCd가 사실상 전국을 가리킬 때의 기준.
+ * 시도는 17개(통합 코드 포함 20개 안팎)라, 14개 이상이면 "지역을 특정하지
+ * 않았다"는 뜻으로 본다. 상류가 지역 구분 없이 전체 코드를 통째로 넣는 경우다.
+ */
+const NATIONWIDE_CODE_THRESHOLD = 14;
+
+/**
+ * 지역 코드를 정한다.
+ *
+ * 청년센터 API는 지자체 정책에도 zipCd에 전 지역 코드를 통째로 넣어 보내는
+ * 경우가 있다 — "경상북도 의성군 관광복지국" 정책이 시도 16개를 달고 와서
+ * 어떤 지역을 골라도 걸렸다(실측 2026-12-19: 전 지역 코드 715건 중 60건이
+ * 주관기관은 특정 지자체였다).
+ *
+ * 그래서 zipCd가 사실상 전국을 가리키는데 주관기관명이 특정 시도를 분명히
+ * 말하고 있으면 기관명을 믿는다. 기관명이 중앙부처면 zipCd를 그대로 둔다 —
+ * 그쪽은 실제로 전국 정책이라 덮으면 오히려 망가진다.
+ */
+function resolveSidoCodes(zipCd: string | undefined, institution: string | undefined): string[] {
+  const fromZip = extractSidoCodes(zipCd);
+  if (fromZip.length < NATIONWIDE_CODE_THRESHOLD) return fromZip;
+
+  const fromInstitution = sidoCodeFromOrgName(institution);
+  return fromInstitution ? [fromInstitution] : fromZip;
+}
+
 function extractDateRange(aplyYmd?: string) {
   if (!aplyYmd) {
     return {
@@ -373,7 +400,7 @@ function toRelationalPolicyInput(policy: YouthPolicy): RelationalPolicyUpsertInp
       policy.aplyUrlAddr ??
       policy.refUrlAddr1 ??
       `https://www.youthcenter.go.kr/youngPlcyMainView.do?plcyNo=${policy.plcyNo}`,
-    sidoCodes: extractSidoCodes(policy.zipCd),
+    sidoCodes: resolveSidoCodes(policy.zipCd, institution),
     tags: [policy.lclsfNm, policy.mclsfNm, policy.plcyKywdNm, '청년'].filter(Boolean) as string[],
     rawData: policy as unknown as Record<string, unknown>,
     qdrantPointId: String(plcyNoToPointId(policy.plcyNo)),
