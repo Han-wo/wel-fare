@@ -50,3 +50,6 @@ infra/CLAUDE.md
 
 # Mac에서 구운 이미지 묶음(scripts/build-images-on-mac.sh). 수백 MB라 커밋하지 않는다.
 welfare-images.tar.gz
+
+# 이관 덤프 디렉터리(scripts/migrate-data-to-vm.sh dump). 수백 MB라 커밋하지 않는다.
+welfare-data-*/
