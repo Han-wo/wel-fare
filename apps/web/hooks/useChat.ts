@@ -131,6 +131,8 @@ export function useChat(sessionId: string) {
   const [isLoading, setIsLoading] = useState(true);
   const [thinkingPhases, setThinkingPhases] = useState<ChatThinkPhase[]>([]);
   const [thinkingAssistantId, setThinkingAssistantId] = useState<string | null>(null);
+  // 스트림이 시작되지도 못한 이유(예: 하루 질문 한도 초과)를 사용자에게 보여준다.
+  const [streamError, setStreamError] = useState<string | null>(null);
   const [activeHitl, setActiveHitl] = useState<HitlQuestionnaire | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -160,28 +162,47 @@ export function useChat(sessionId: string) {
       traceId?: string;
       status?: 'active' | 'done';
     }) => {
-      const phase = payload.phase?.trim() || '생각 중';
+      const rawPhase = payload.phase?.trim();
       const content = payload.content?.trim();
       const node = payload.node?.trim();
       const status = payload.status ?? 'active';
 
       setThinkingPhases((prev) => {
-        const last = prev[prev.length - 1];
-        if (
-          last &&
-          last.phase === phase &&
-          last.content === content &&
-          last.node === node &&
-          last.status === status
-        ) {
-          return prev;
+        const lastIndex = prev.length - 1;
+        const last = lastIndex >= 0 ? prev[lastIndex] : undefined;
+
+        // 서버는 한 단계마다 active 한 번, done 한 번을 보낸다. 전에는 둘을
+        // 별개 항목으로 쌓아서 "컨텍스트 로드 / 불러오는 중입니다" 바로 아래에
+        // "컨텍스트 로드 / 반영했습니다"가 또 찍혔다. 같은 단계면 한 줄을
+        // 제자리에서 갱신한다.
+        //
+        // 단계명이 없는 진행 메시지도 직전 단계의 내용 갱신으로 본다 —
+        // 따로 쌓으면 "생각 중"이라는 의미 없는 줄이 중간중간 끼어든다.
+        const updatesLast =
+          last && last.status === 'active' && (!rawPhase || last.phase === rawPhase);
+
+        if (updatesLast) {
+          const phase = rawPhase ?? last.phase;
+          if (last.phase === phase && last.content === content && last.status === status) {
+            return prev;
+          }
+          const next = [...prev];
+          next[lastIndex] = {
+            ...last,
+            phase,
+            content: content ?? last.content,
+            node: node ?? last.node,
+            traceId: payload.traceId ?? last.traceId,
+            status,
+          };
+          return next;
         }
 
         return [
           ...prev,
           {
             id: crypto.randomUUID(),
-            phase,
+            phase: rawPhase || '생각 중',
             content,
             node,
             traceId: payload.traceId,
@@ -329,6 +350,7 @@ export function useChat(sessionId: string) {
 
       optimisticMessagesRef.current = [...optimisticMessagesRef.current, userMsg];
       setMessages((prev) => [...prev, userMsg]);
+      setStreamError(null);
       setThinkingPhases([
         {
           id: crypto.randomUUID(),
@@ -359,6 +381,20 @@ export function useChat(sessionId: string) {
             cache: 'no-store',
           },
         );
+
+        if (response.status === 429) {
+          // 한도 초과는 장애가 아니라 정상 응답이다. 조용히 삼키면 사용자는
+          // 전송이 먹통이 된 걸로 본다 — 서버가 준 문구를 그대로 띄운다.
+          const body = (await response.json().catch(() => null)) as
+            | { message?: string }
+            | null;
+          setStreamError(
+            body?.message ?? '오늘 질문 한도를 모두 쓰셨어요. 자정이 지나면 다시 질문할 수 있어요.',
+          );
+          finalizeThinking();
+          resetStreamState();
+          return;
+        }
 
         if (!response.ok || !response.body) {
           throw new Error(`stream_failed_${response.status}`);
@@ -461,6 +497,7 @@ export function useChat(sessionId: string) {
     isLoading,
     thinkingPhases,
     thinkingAssistantId,
+    streamError,
     activeHitl,
     dismissHitl,
     submitHitlResponse,

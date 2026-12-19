@@ -53,6 +53,37 @@ const components: Components = {
     </blockquote>
   ),
   hr: () => <hr className="my-4 border-[var(--border)]" />,
+
+  // 표 — remark-gfm이 <table>로 파싱해 주지만 스타일이 하나도 없어서
+  // 브라우저 기본값으로 그려졌다. 테두리도 셀 여백도 없으니 열이 들러붙어
+  // "정보 없음❓확인 필요"처럼 읽힌다. 적격 판정 답변이 조건·내 정보·결과를
+  // 표로 내놓기 때문에 이게 그대로 사용자에게 보인다.
+  //
+  // 가로 스크롤을 감싸 두는 이유: 좁은 화면에서 표가 말풍선을 밀어내
+  // 레이아웃 전체가 가로로 터지는 걸 막는다.
+  table: ({ children }) => (
+    <div className="my-3 w-full overflow-x-auto">
+      <table className="w-full border-collapse text-sm">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="bg-[var(--bg-inset)] text-[var(--text-primary)]">{children}</thead>
+  ),
+  tbody: ({ children }) => <tbody>{children}</tbody>,
+  tr: ({ children }) => <tr className="border-b border-[var(--border)]">{children}</tr>,
+  th: ({ children }) => (
+    <th className="whitespace-nowrap border border-[var(--border)] px-3 py-2 text-left align-top font-semibold">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td
+      className="border border-[var(--border)] px-3 py-2 align-top text-[var(--text-secondary)]"
+      style={{ wordBreak: 'keep-all' }}
+    >
+      {children}
+    </td>
+  ),
 };
 
 export function MarkdownMessage({ content }: { content: string }) {

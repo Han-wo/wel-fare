@@ -159,6 +159,31 @@ export function getSidoCode(name: string): string | undefined {
 }
 
 /**
+ * 소관기관명 앞머리에서 시도 코드를 뽑는다.
+ *
+ * gov24(보조금24)는 지역 코드를 따로 주지 않고 소관기관명으로만 알려준다 —
+ * "부산광역시 / 주택정책과", "강원특별자치도 태백시 / 예산정책과" 같은 식이다.
+ * 그래서 이름 앞머리를 보고 시도를 판정한다. 가장 긴 이름부터 맞춰야
+ * "전남광주통합특별시"가 "전라남도"보다 먼저 걸린다.
+ *
+ * 중앙부처("보건복지부")나 시도명이 안 붙은 공공기관("기술보증기금",
+ * "용산구시설관리공단")이면 undefined를 돌려준다 — 호출부가 전국으로 다룬다.
+ * 지역을 모르는 것과 전국인 것을 여기서 구분하지는 않는다.
+ */
+const SIDO_NAMES_LONGEST_FIRST = Object.keys(SIDO_CODE_BY_NAME).sort(
+  (a, b) => b.length - a.length,
+);
+
+export function sidoCodeFromOrgName(
+  name: string | null | undefined,
+): string | undefined {
+  const trimmed = name?.trim();
+  if (!trimmed) return undefined;
+  const matched = SIDO_NAMES_LONGEST_FIRST.find((sido) => trimmed.startsWith(sido));
+  return matched ? SIDO_CODE_BY_NAME[matched] : undefined;
+}
+
+/**
  * 지역 비교에 쓸 코드 목록. 저장된 코드가 개편 전이든 후든 같은 지역의
  * 데이터를 모두 집어오게 한다. 빈 값이면 빈 배열 — 호출부가 "전국"으로 다룬다.
  */

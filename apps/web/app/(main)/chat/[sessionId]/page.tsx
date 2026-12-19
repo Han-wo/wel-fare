@@ -81,21 +81,63 @@ function ThinkingPhaseCard({
             lineHeight: 1.6,
           }}
         >
-          {phases.map((phase) => {
+          {phases.map((phase, i) => {
             const isActive = phase.status === 'active' && isStreaming;
+            const isLast = i === phases.length - 1;
             return (
-              <div key={phase.id}>
+              <div key={phase.id} style={{ display: 'flex', gap: 10 }}>
+                {/* 좌측 레일 — 점으로 단계 상태를 보이고, 마지막이 아니면
+                    아래 단계까지 선을 잇는다. 어디까지 왔는지 한눈에 보인다. */}
                 <div
-                  className={isActive ? 'thinking-phase-pulse' : undefined}
-                  style={{ fontWeight: 500, color: 'var(--text-primary)' }}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    flexShrink: 0,
+                    paddingTop: 4,
+                  }}
+                  aria-hidden
                 >
-                  {phase.phase}
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: isActive
+                        ? 'var(--accent)'
+                        : 'var(--text-muted)',
+                      opacity: isActive ? 1 : 0.45,
+                    }}
+                  />
+                  {!isLast && (
+                    <span
+                      style={{
+                        flex: 1,
+                        width: 1,
+                        minHeight: 12,
+                        marginTop: 4,
+                        background: 'var(--border)',
+                      }}
+                    />
+                  )}
                 </div>
-                {phase.content && (
-                  <div style={{ color: 'var(--text-muted)', wordBreak: 'keep-all' }}>
-                    {phase.content}
+
+                <div style={{ paddingBottom: isLast ? 0 : 4, minWidth: 0 }}>
+                  <div
+                    className={isActive ? 'thinking-phase-pulse' : undefined}
+                    style={{
+                      fontWeight: 500,
+                      color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {phase.phase}
                   </div>
-                )}
+                  {phase.content && (
+                    <div style={{ color: 'var(--text-muted)', wordBreak: 'keep-all' }}>
+                      {phase.content}
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -115,6 +157,7 @@ export default function ChatSessionPage() {
     isLoading,
     thinkingPhases,
     thinkingAssistantId,
+    streamError,
     activeHitl,
     dismissHitl,
     submitHitlResponse,
@@ -539,6 +582,26 @@ export default function ChatSessionPage() {
               padding: '2px 4px',
             }}
           />
+          {/* 하루 질문 한도처럼 "스트림이 시작도 못 한" 사유를 입력창 안에
+              띄운다. 사용자의 시선이 이미 여기 있어서 놓칠 일이 없다. */}
+          {streamError && (
+            <div
+              role="status"
+              style={{
+                margin: '8px 0 4px',
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+                background: 'var(--bg-inset)',
+                color: 'var(--text-secondary)',
+                fontSize: 13,
+                lineHeight: 1.6,
+                wordBreak: 'keep-all',
+              }}
+            >
+              {streamError}
+            </div>
+          )}
           <div
             style={{
               display: 'flex',
@@ -546,17 +609,10 @@ export default function ChatSessionPage() {
               alignItems: 'center',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                gap: 6,
-                alignItems: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 11,
-              }}
-            >
-              <span className="kbd">⏎</span> 전송 · <span className="kbd">⇧⏎</span> 줄바꿈
-            </div>
+            {/* 단축키 안내(⏎ 전송 · ⇧⏎ 줄바꿈)는 뺐다. 거의 모든 채팅창이
+                같은 규칙이라 알려줄 것이 못 되고, 입력창 아래를 차지해
+                시선만 끌었다. 동작은 그대로다. */}
+            <div />
             <button
               className="btn-primary"
               style={{ padding: '8px 10px' }}

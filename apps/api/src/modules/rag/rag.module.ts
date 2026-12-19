@@ -24,6 +24,8 @@ import { RagThinkingStreamService } from './rag-thinking-stream.service';
 import { UserProfile } from '../profile/entities/user-profile.entity';
 import { Policy } from '../policies/entities/policy.entity';
 import { ChatMessage } from '../chat/entities/chat-message.entity';
+import { User } from '../users/entities/user.entity';
+import { ChatQuotaService } from './chat-quota.service';
 import { ChatSession } from '../chat/entities/chat-session.entity';
 import { ChatModule } from '../chat/chat.module';
 import { ProfileModule } from '../profile/profile.module';
@@ -39,13 +41,14 @@ import { PolicyNameIndexService } from './policy-name-index.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserProfile, Policy, ChatMessage, ChatSession, RagTrace, DataSyncLog]),
+    TypeOrmModule.forFeature([UserProfile, Policy, ChatMessage, ChatSession, RagTrace, DataSyncLog, User]),
     ConfigModule,
     ChatModule,
     ProfileModule,
   ],
   controllers: [RagController, RagTraceAdminController],
   providers: [
+    ChatQuotaService,
     {
       provide: NEO4J_DRIVER,
       inject: [ConfigService],

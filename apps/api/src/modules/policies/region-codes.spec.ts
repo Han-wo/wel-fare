@@ -6,6 +6,7 @@ import {
   getSidoCode,
   getSidoName,
   getSidoShortName,
+  sidoCodeFromOrgName,
   SIDO_UI_CHOICES,
 } from '@welfare-ai/shared-utils';
 import { policyMatchesProfile } from '../notifications/notification-rules';
@@ -163,5 +164,33 @@ describe('policyMatchesProfile 지역 판정', () => {
 
   it('지역 미입력 사용자는 지역 한정 정책을 받지 않는다', () => {
     expect(policyMatchesProfile(policy(['11']), profile(null))).toBe(false);
+  });
+});
+
+describe('sidoCodeFromOrgName', () => {
+  it('소관기관명 앞머리에서 시도를 뽑는다', () => {
+    expect(sidoCodeFromOrgName('부산광역시')).toBe('26');
+    expect(sidoCodeFromOrgName('경기도 군포시')).toBe('41');
+    expect(sidoCodeFromOrgName('강원특별자치도 태백시')).toBe('51');
+    expect(sidoCodeFromOrgName('충청남도')).toBe('44');
+  });
+
+  it('더 긴 이름을 먼저 맞춘다 — 전남광주통합특별시가 전라남도로 새면 안 된다', () => {
+    expect(sidoCodeFromOrgName('전남광주통합특별시')).toBe('12');
+    expect(sidoCodeFromOrgName('전라남도 순천시')).toBe('46');
+  });
+
+  it('개편 전 명칭도 현행 코드로 돌려준다', () => {
+    expect(sidoCodeFromOrgName('강원도 춘천시')).toBe('51');
+    expect(sidoCodeFromOrgName('전라북도 전주시')).toBe('52');
+  });
+
+  it('시도를 못 뽑으면 undefined — 호출부가 전국으로 다룬다', () => {
+    expect(sidoCodeFromOrgName('보건복지부')).toBeUndefined();
+    expect(sidoCodeFromOrgName('기술보증기금')).toBeUndefined();
+    // 자치구 산하 기관은 시도명이 안 붙는다. 지금은 전국으로 떨어진다.
+    expect(sidoCodeFromOrgName('용산구시설관리공단')).toBeUndefined();
+    expect(sidoCodeFromOrgName('')).toBeUndefined();
+    expect(sidoCodeFromOrgName(null)).toBeUndefined();
   });
 });

@@ -33,6 +33,7 @@ import {
   type PreparedSyncItem,
 } from './incremental-sync.util';
 import { buildQdrantVectors } from '../../common/sparse-vector';
+import { sidoCodeFromOrgName } from '@welfare-ai/shared-utils';
 import {
   closePolicySyncDataSource,
   syncPoliciesToPostgres,
@@ -259,7 +260,12 @@ function toRelationalPolicyInput(service: Gov24Service): RelationalPolicyUpsertI
     status: 'ACTIVE',
     applyUrl: service.onlineApplyUrl || service.detailUrl || null,
     contact: service.contact || null,
-    sidoCodes: ['ALL'],
+    // gov24는 지역 코드를 주지 않는다. 소관기관명이 유일한 단서다 —
+    // "부산광역시 / 주택정책과"처럼 앞머리에 시도가 붙는다. 전부 ALL로 찍으면
+    // 지자체 정책이 전국 정책으로 섞여 지역 필터가 반쪽이 된다
+    // (실측 2026-12-19: gov24 9,413건 전부 ALL, 그중 6,195건이 지자체 정책).
+    // 중앙부처처럼 시도를 못 뽑으면 그때만 ALL이다.
+    sidoCodes: [sidoCodeFromOrgName(service.organName) ?? 'ALL'],
     tags: [service.field, service.userCategory, service.supportType].filter(Boolean),
     rawData: service as unknown as Record<string, unknown>,
     qdrantPointId: gov24PointId(service.serviceId),

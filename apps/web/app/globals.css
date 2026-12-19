@@ -894,15 +894,15 @@
   }
 }
 
+/* 진행 중 표시는 흐려졌다 또렷해지는 정도로만 한다.
+   전에는 transform: scale()이 붙어 글자가 커졌다 작아져 통통 튀어 보였다. */
 @keyframes thinkingPulse {
   0%,
   100% {
-    opacity: 0.65;
-    transform: scale(0.92);
+    opacity: 0.6;
   }
   50% {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
