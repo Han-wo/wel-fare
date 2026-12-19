@@ -174,13 +174,40 @@ const SIDO_NAMES_LONGEST_FIRST = Object.keys(SIDO_CODE_BY_NAME).sort(
   (a, b) => b.length - a.length,
 );
 
+/**
+ * 공식 명칭이 안 붙는 지방 공기업용 짧은 이름 — "부산시설공단", "인천교통공사",
+ * "전남신용보증재단"처럼 시도명을 줄여 쓰는 기관이 많다.
+ */
+const SIDO_SHORT_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['서울', '11'], ['부산', '26'], ['대구', '27'], ['인천', '28'],
+  ['광주', '29'], ['대전', '30'], ['울산', '31'], ['세종', '36'],
+  ['경기', '41'], ['강원', '51'], ['충북', '43'], ['충남', '44'],
+  ['전북', '52'], ['전남', '46'], ['경북', '47'], ['경남', '48'],
+  ['제주', '50'],
+];
+
+/**
+ * 짧은 이름 매칭을 건너뛸 기관. 지역명으로 시작하지만 사업은 전국인 곳들이다
+ * — "서울올림픽기념국민체육진흥공단", "인천국제공항공사"가 대표적이다.
+ *
+ * 이쪽은 과소 포함이 과다 포함보다 나쁘다. 받을 수 있는 복지가 안 보이는 건
+ * 실질적 손해지만, 엉뚱한 게 하나 더 보이는 건 소음일 뿐이다. 그래서
+ * 애매하면 지역을 붙이지 않고 전국으로 남긴다.
+ */
+const NATIONWIDE_ORG_MARKERS = /국민|국제|한국|대한/;
+
 export function sidoCodeFromOrgName(
   name: string | null | undefined,
 ): string | undefined {
   const trimmed = name?.trim();
   if (!trimmed) return undefined;
-  const matched = SIDO_NAMES_LONGEST_FIRST.find((sido) => trimmed.startsWith(sido));
-  return matched ? SIDO_CODE_BY_NAME[matched] : undefined;
+
+  const full = SIDO_NAMES_LONGEST_FIRST.find((sido) => trimmed.startsWith(sido));
+  if (full) return SIDO_CODE_BY_NAME[full];
+
+  if (NATIONWIDE_ORG_MARKERS.test(trimmed)) return undefined;
+  const short = SIDO_SHORT_PREFIXES.find(([prefix]) => trimmed.startsWith(prefix));
+  return short?.[1];
 }
 
 /**

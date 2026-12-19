@@ -194,3 +194,23 @@ describe('sidoCodeFromOrgName', () => {
     expect(sidoCodeFromOrgName(null)).toBeUndefined();
   });
 });
+
+describe('sidoCodeFromOrgName — 짧은 기관명', () => {
+  it('공식 명칭이 안 붙은 지방 공기업도 잡는다', () => {
+    expect(sidoCodeFromOrgName('부산시설공단')).toBe('26');
+    expect(sidoCodeFromOrgName('인천교통공사')).toBe('28');
+    expect(sidoCodeFromOrgName('전남신용보증재단')).toBe('46');
+    expect(sidoCodeFromOrgName('부산진구')).toBe('26');
+  });
+
+  it('지역명으로 시작해도 사업이 전국이면 지역을 붙이지 않는다', () => {
+    // 과소 포함(받을 수 있는 복지가 안 보임)이 과다 포함보다 나쁘다.
+    expect(sidoCodeFromOrgName('서울올림픽기념국민체육진흥공단')).toBeUndefined();
+    expect(sidoCodeFromOrgName('인천국제공항공사')).toBeUndefined();
+    expect(sidoCodeFromOrgName('한국장학재단')).toBeUndefined();
+  });
+
+  it('공식 명칭이 앞에 오면 전국 표식이 있어도 그 지역이다', () => {
+    expect(sidoCodeFromOrgName('서울특별시 국제교류과')).toBe('11');
+  });
+});
