@@ -3,6 +3,12 @@
 #   docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml up -d --build
 #
 # Required env file: infra/.env.prod  (copy from infra/.env.prod.example)
+#
+# mem_limit을 왜 거나:
+#   상한이 없으면 새는 컨테이너 하나가 호스트 전체를 넘어뜨린다. 2026-11-28에
+#   다른 인스턴스에서 Chromium이 6.8GB까지 불어 OOM이 났고 서버가 17일간
+#   먹통이었다. 상한이 있으면 그 컨테이너만 죽고 restart 정책이 되살린다.
+#   합계 5.6GB — 8GB 박스에서 모아일정(0.45GB)·OS(0.5GB)와 같이 살 수 있다.
 # ─────────────────────────────────────────────────────────────────────────────
 
 x-common: &common
@@ -16,6 +22,7 @@ services:
     <<: *common
     image: postgres:16-alpine
     container_name: welfare_postgres
+    mem_limit: 400m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-welfare_ai}
       POSTGRES_USER: ${POSTGRES_USER:-welfare}
@@ -35,12 +42,18 @@ services:
     # 덤프/적재는 메이저가 같아야 한다. 로컬이 5.26.x라 LTS 라인에 고정한다.
     image: neo4j:5.26-community
     container_name: welfare_neo4j
+    mem_limit: 2g
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
       NEO4J_PLUGINS: '["apoc"]'
       NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
-      NEO4J_dbms_memory_heap_initial__size: "512m"
-      NEO4J_dbms_memory_heap_max__size: "2G"
+      # Neo4j 5에서 dbms.memory.* 가 server.memory.* 로 바뀌었다. 4.x 이름을 쓰면
+      # 조용히 무시돼 힙이 자동 산정된다 — 이름을 틀리면 설정이 없는 것과 같다.
+      NEO4J_server_memory_heap_initial__size: "512m"
+      NEO4J_server_memory_heap_max__size: "1G"
+      # 페이지 캐시를 비워두면 Neo4j가 남는 RAM의 절반쯤을 제 마음대로 잡는다.
+      # 스토어가 355MiB뿐이라 512m이면 그래프 전체가 캐시에 올라간다.
+      NEO4J_server_memory_pagecache_size: "512m"
       # 트랜잭션 로그 보존. 기본값이 사실상 무제한이라 로그가 스토어보다
       # 커진다(실측: 스토어 100MB에 로그 514MB). 복구 시점 확보엔 2일이면 충분하다.
       NEO4J_db_tx__log_rotation_retention__policy: "2 days"
@@ -60,6 +73,7 @@ services:
     # :latest 로 두면 재배포 때 조용히 올라가 스냅샷 적재가 깨질 수 있다.
     image: qdrant/qdrant:v1.18.2
     container_name: welfare_qdrant
+    mem_limit: 900m
     volumes:
       - qdrant_data:/qdrant/storage
     environment:
@@ -75,6 +89,7 @@ services:
     <<: *common
     image: redis:7-alpine
     container_name: welfare_redis
+    mem_limit: 640m
     command: >
       redis-server
       --appendonly yes
@@ -96,6 +111,7 @@ services:
       context: ..
       dockerfile: apps/api/Dockerfile
     container_name: welfare_api
+    mem_limit: 1g
     image: welfare-ai/api:latest
     environment:
       NODE_ENV: production
@@ -200,6 +216,7 @@ services:
         NEXT_PUBLIC_APP_URL: ${WEB_URL:-http://localhost:3000}
         NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL:-http://localhost:3001}
     container_name: welfare_web
+    mem_limit: 600m
     image: welfare-ai/web:latest
     environment:
       NODE_ENV: production
@@ -232,6 +249,7 @@ services:
     <<: *common
     image: caddy:2-alpine
     container_name: welfare_caddy
+    mem_limit: 96m
     ports:
       - "80:80"
       - "443:443"

@@ -30,8 +30,11 @@ services:
     environment:
       NEO4J_PLUGINS: '["apoc"]'
       NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
-      NEO4J_dbms_memory_heap_initial__size: "512m"
-      NEO4J_dbms_memory_heap_max__size: "1G"
+      # Neo4j 5에서 dbms.memory.* 가 server.memory.* 로 바뀌었다 — 4.x 이름은
+      # 조용히 무시된다. prod와 같은 값을 써서 로컬에서 같은 조건으로 재현한다.
+      NEO4J_server_memory_heap_initial__size: "512m"
+      NEO4J_server_memory_heap_max__size: "1G"
+      NEO4J_server_memory_pagecache_size: "512m"
       # 트랜잭션 로그 보존. 기본값이 사실상 무제한이라 로그가 스토어보다
       # 커진다(실측: 스토어 100MB에 로그 514MB). 복구 시점 확보엔 2일이면 충분하다.
       NEO4J_db_tx__log_rotation_retention__policy: "2 days"
