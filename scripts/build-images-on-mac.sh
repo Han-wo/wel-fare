@@ -50,7 +50,9 @@ ship() {
   local target="${1:?사용법: $0 ship ubuntu@HOST}"
   [ -f "$OUT" ] || { echo "✗ $OUT 없음. 먼저 build 하세요."; exit 1; }
   echo "  전송 → $target"
-  scp "$OUT" "$target:~/"
+  # scp/rsync는 오사카 구간에서 30~60MB쯤에 끊긴다(2026-12-19 실측).
+  # 이어 보내기 + md5 대조를 하는 전용 스크립트를 쓴다.
+  bash "$REPO_ROOT/scripts/send-large-file.sh" "$OUT" "$target" "~"
   echo "  적재 (VM에서 docker load)"
   ssh "$target" "docker load < ~/$(basename "$OUT") && rm -f ~/$(basename "$OUT")"
   echo "✓ 완료. VM에서: NO_BUILD=1 bash scripts/deploy-oracle.sh up"

@@ -17,9 +17,19 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$REPO_ROOT/infra/.env.prod"
 COMPOSE_FILE="$REPO_ROOT/infra/docker-compose.prod.yml"
-SERVICES=(postgres redis neo4j qdrant api web caddy)
+# 호스트에 이미 공용 Caddy가 있으면 caddy를 빼고 오버레이를 얹는다.
+#   SERVICES="postgres redis neo4j qdrant api web" \
+#   COMPOSE_EXTRA=infra/docker-compose.shared-caddy.yml \
+#   NO_BUILD=1 bash scripts/deploy-oracle.sh up
+read -r -a SERVICES <<<"${SERVICES:-postgres redis neo4j qdrant api web caddy}"
 
-dc() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
+COMPOSE_ARGS=(-f "$COMPOSE_FILE")
+if [ -n "${COMPOSE_EXTRA:-}" ]; then
+  [ -f "$REPO_ROOT/$COMPOSE_EXTRA" ] || { echo "✗ $COMPOSE_EXTRA 없음"; exit 1; }
+  COMPOSE_ARGS+=(-f "$REPO_ROOT/$COMPOSE_EXTRA")
+fi
+
+dc() { docker compose --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" "$@"; }
 
 env_value() { grep -E "^${1}=" "$ENV_FILE" | head -1 | cut -d= -f2- || true; }
 
@@ -87,7 +97,7 @@ case "${1:-up}" in
     dc up -d "${BUILD_FLAG[@]}" api web
     echo "✓ 재배포 완료 (api, web)"
     ;;
-  logs) dc logs -f api web caddy ;;
+  logs) dc logs -f "${SERVICES[@]}" ;;
   check)
     require_env
     D="$(env_value DOMAIN)"

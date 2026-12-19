@@ -1,0 +1,22 @@
+# 공용 Caddy의 Caddyfile 맨 아래에 붙인다 (instB: /home/ubuntu/ai-office/Caddyfile).
+# welfare 자체 caddy를 안 띄우는 구성에서 쓴다 — docker-compose.shared-caddy.yml 참고.
+#
+# 경로 분기가 /api/v1/* 인 이유: 웹(Next.js)도 자체 라우트 /api/brand-logo 를
+# 가지고 있어서 /api/* 로 넓히면 그 요청이 API로 가 404가 된다.
+
+wel-fare.o-r.kr {
+	@api path /api/v1/*
+	handle @api {
+		reverse_proxy welfare_api:3001 {
+			# SSE 스트리밍(채팅 응답)을 버퍼링 없이 즉시 전달한다.
+			flush_interval -1
+		}
+	}
+
+	# 나머지는 Next.js. 압축은 여기에만 건다 — API 쪽에 걸면
+	# text/event-stream이 압축 버퍼에 갇혀 스트리밍이 끊긴다.
+	handle {
+		encode zstd gzip
+		reverse_proxy welfare_web:3000
+	}
+}

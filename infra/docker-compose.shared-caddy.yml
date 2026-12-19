@@ -1,0 +1,25 @@
+# 이미 공용 Caddy가 80/443을 잡고 있는 호스트에 얹을 때 쓰는 오버레이.
+#
+# instB(129.225.188.255)가 그런 경우다 — 프리픽·면세가이드·물타기가 한 Caddy
+# 뒤에 붙어 있다. 여기에 welfare 자체 caddy를 띄우면 포트가 충돌해 둘 다 죽는다.
+# 그래서 caddy는 띄우지 않고(SERVICES에서 빼고), api·web을 공용 Caddy와 같은
+# 네트워크에 붙여 컨테이너 이름으로 찾아가게 한다.
+#
+#   SERVICES="postgres redis neo4j qdrant api web" \
+#   COMPOSE_EXTRA=infra/docker-compose.shared-caddy.yml \
+#   NO_BUILD=1 bash scripts/deploy-oracle.sh up
+#
+# 공용 Caddy 쪽에는 infra/Caddyfile.shared-snippet 의 블록을 붙인다.
+
+services:
+  api:
+    networks: [welfare_net, shared_proxy]
+  web:
+    networks: [welfare_net, shared_proxy]
+
+networks:
+  shared_proxy:
+    external: true
+    # 공용 Caddy가 붙어 있는 네트워크. instB는 ai-office_default 다
+    # (docker inspect caddy 로 확인할 수 있다).
+    name: ${SHARED_PROXY_NETWORK:-ai-office_default}

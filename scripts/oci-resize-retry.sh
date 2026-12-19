@@ -10,6 +10,8 @@
 #    그 사이 서비스는 끊긴다. 빌드·배포 중에는 돌리지 말 것.
 #
 #   bash scripts/oci-resize-retry.sh                 # 기본값으로 시작
+#   nohup bash scripts/oci-resize-retry.sh >/dev/null 2>&1 &   # 백그라운드
+#     (say가 이미 로그에 tee하므로 stdout은 버린다 — 안 그러면 두 줄씩 쌓인다)
 #   MEM=12 bash scripts/oci-resize-retry.sh          # 목표 메모리만 바꿔서
 #   INSTANCE_ID=ocid1... OCPUS=2 MEM=16 bash ...     # 다른 인스턴스
 set -uo pipefail   # -e 를 빼는 건 의도적이다. 실패가 정상 경로다.
